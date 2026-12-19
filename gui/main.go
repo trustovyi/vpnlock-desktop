@@ -21,6 +21,7 @@ import (
 	"fyne.io/fyne/v2/canvas"
 	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/driver/desktop"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -187,8 +188,9 @@ func (u *ui) setupTray() {
 }
 
 type ui struct {
-	app fyne.App
-	win fyne.Window
+	headerLayout *fyne.Container
+	app          fyne.App
+	win          fyne.Window
 
 	session *license.Session
 	status  func() Status
@@ -198,6 +200,9 @@ type ui struct {
 	requesting, busy                     bool
 	coreMessage, licenseError, coreError string
 
+	check             *widget.Label
+	action            *container.ThemeOverride
+	planStyle         *windowStyle
 	shield            *canvas.Image
 	title             *widget.Label
 	subtitle          *widget.Label
@@ -304,12 +309,12 @@ func centeredLink() *widget.Hyperlink {
 const mainWindowWidth = 408
 
 func verifiedProtectionText(countries []string) string {
-	const checked = " · правила проверены ✓"
+
 	if len(countries) == 0 {
-		return "Без VPN интернета нет" + checked
+		return "Без VPN интернета нет"
 	}
 	if len(countries) == 1 && countries[0] == "ru" {
-		return "Без VPN открываются только российские сайты" + checked
+		return "Без VPN открываются только российские сайты"
 	}
 	names := make([]string, 0, len(countries))
 	for _, code := range countries {
@@ -328,7 +333,7 @@ func verifiedProtectionText(countries []string) string {
 	if len(names) > 1 {
 		countryList = strings.Join(names[:len(names)-1], ", ") + " и " + names[len(names)-1]
 	}
-	return "Без VPN открываются только сайты " + countryList + checked
+	return "Без VPN открываются только сайты " + countryList
 }
 
 func wrapSubtitle(text string, fits func(string) bool) string {
@@ -353,10 +358,13 @@ func (u *ui) build() {
 	u.shield.SetMinSize(fyne.NewSize(44, 44))
 	u.title = bold("")
 	u.title.SizeName = theme.SizeNameSubHeadingText
-	u.subtitle = small("")
+	u.subtitle = widget.NewLabel("")
 	u.subtitle.Truncation = fyne.TextTruncateOff
+	u.check = widget.NewLabel("")
+	u.check.SizeName = theme.SizeNameCaptionText
+	base := theme.DefaultTheme()
 	u.toggle = widget.NewButton("", u.onToggle)
-	u.gear = widget.NewButtonWithIcon("", theme.SettingsIcon(), u.openAdvanced)
+	u.gear = widget.NewButtonWithIcon("", theme.NewThemedResource(fyne.NewStaticResource("gear.svg", gearSVG)), u.openAdvanced)
 	u.gear.Importance = widget.LowImportance
 	u.applySettings = widget.NewButton("Есть новые настройки — нажмите, чтобы применить", u.applyPending)
 	u.applySettings.Importance = widget.LowImportance
@@ -376,19 +384,25 @@ func (u *ui) build() {
 	u.subscriptionLabel.Alignment = fyne.TextAlignCenter
 	u.subscriptionLabel.Importance = widget.MediumImportance
 	u.activation = container.NewVBox(bold("Ключ"), u.key, u.activate, u.help)
-	u.account = container.NewVBox(widget.NewSeparator(), u.subscription, u.subscriptionLabel)
+	u.planStyle = &windowStyle{Theme: base, account: true}
+	u.account = container.NewVBox(container.NewThemeOverride(container.NewStack(u.subscription, u.subscriptionLabel), u.planStyle))
 	u.errLabel = widget.NewLabel("")
 	u.errLabel.Alignment = fyne.TextAlignCenter
 	u.errLabel.Importance = widget.DangerImportance
-	u.closeHint = canvas.NewText("Вы можете полностью закрыть приложение — защита продолжает работать", theme.Color(theme.ColorNamePlaceHolder))
+	u.closeHint = canvas.NewText("Вы можете полностью закрыть приложение — защита продолжает работать", theme.Color(theme.ColorNameForeground))
 	u.closeHint.TextSize = theme.CaptionTextSize() - 1
 	u.closeHint.Alignment = fyne.TextAlignCenter
 
-	header := container.NewBorder(nil, nil, u.shield, nil,
-		container.NewVBox(container.NewBorder(nil, nil, nil, u.gear, u.title), u.subtitle))
+	gearArea := canvas.NewRectangle(nil)
+	gearArea.SetMinSize(fyne.NewSize(44, 44))
+	gear := container.NewStack(gearArea, u.gear)
+	text := container.NewVBox(container.NewBorder(nil, nil, nil, gear, container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0), u.title)), u.subtitle, u.check)
+	header := container.NewThemeOverride(container.NewBorder(nil, nil, u.shield, nil, text), &windowStyle{Theme: base, header: true})
+	u.headerLayout = container.New(layout.NewCustomPaddedLayout(4, 7, 0, 0), header)
+	u.action = container.NewThemeOverride(u.toggle, &windowStyle{Theme: base})
 	u.win.SetFixedSize(true)
 	u.win.SetContent(container.NewPadded(container.NewVBox(
-		header, u.toggle, u.activation, u.account, u.applySettings, u.progress, u.errLabel, u.closeHint, u.versionLabel(),
+		u.headerLayout, u.action, u.activation, u.account, u.applySettings, u.progress, u.errLabel, u.closeHint, u.versionLabel(),
 	)))
 }
 
@@ -407,7 +421,9 @@ func (u *ui) render() {
 		u.shield.Resource = shieldOn
 		u.title.SetText("Защита включена")
 	}
-	u.subtitle.Importance = widget.MediumImportance
+	u.subtitle.Show()
+	u.check.Hide()
+	u.headerLayout.Layout = layout.NewCustomPaddedLayout(4, 11, 0, 0)
 	switch {
 	case u.busy:
 		u.subtitle.SetText(u.coreMessage)
@@ -418,14 +434,21 @@ func (u *ui) render() {
 	case !running:
 		u.subtitle.SetText("Интернет работает и без VPN")
 	case u.st.Active && u.st.checksOK():
+		u.check.Importance = widget.SuccessImportance
+		u.check.SetText("правила проверены ✓")
+		u.check.Show()
+		u.headerLayout.Layout = layout.NewCustomPaddedLayout(4, 7, 0, 0)
 		// Account for the outer padding, the shield column and the label's insets.
 		width := mainWindowWidth - u.shield.MinSize().Width - 5*theme.Padding() - 2*theme.InnerPadding()
 		u.subtitle.SetText(wrapSubtitle(verifiedProtectionText(u.st.Direct), func(line string) bool {
-			return fyne.MeasureText(line, theme.TextSize(), u.subtitle.TextStyle).Width <= width
+			return fyne.MeasureText(line, 13, u.subtitle.TextStyle).Width <= width
 		}))
 	default:
-		u.subtitle.SetText("⚠ Правила применились не полностью")
-		u.subtitle.Importance = widget.DangerImportance
+		u.subtitle.Hide()
+		u.check.Importance = widget.WarningImportance
+		u.check.SetText("Правила применились не полностью")
+		u.check.Show()
+		u.headerLayout.Layout = layout.NewCustomPaddedLayout(4, 7, 0, 0)
 	}
 	if !licensed {
 		u.title.SetText("vpnlock для N VPN")
@@ -439,6 +462,10 @@ func (u *ui) render() {
 		u.account.Show()
 		u.gear.Show()
 		label := fmt.Sprintf("Подписка активна · ≈ %d дней", max(0, account.DaysLeft))
+		u.planStyle.urgent = status == license.Active && account.DaysLeft < 3
+		if u.planStyle.urgent {
+			label = fmt.Sprintf("Подписка заканчивается · %d дн. — пополнить в боте", max(0, account.DaysLeft))
+		}
 		if status == license.Expired {
 			label = "Подписка закончилась — пополните,\nчтобы снова включить защиту"
 		}
@@ -457,7 +484,7 @@ func (u *ui) render() {
 	}
 	enabled(u.activate, !u.requesting)
 	enabled(u.key, !u.requesting)
-	visible(u.toggle, licensed || running)
+	visible(u.action, licensed || running)
 	u.toggle.SetText("Включить")
 	u.toggle.Importance = widget.HighImportance
 	if running {

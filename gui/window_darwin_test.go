@@ -183,9 +183,9 @@ func TestMacLicenseWindow(t *testing.T) {
 	wait("protection on", func() bool { return !u.busy && u.running() })
 	capture("04-protection-on", mainWindow)
 	fyne.DoAndWait(func() {
-		if !strings.Contains(u.subtitle.Text, "\n") ||
+		if !u.check.Visible() || u.check.Text != "правила проверены ✓" ||
 			strings.ReplaceAll(u.subtitle.Text, "\n", " ") != verifiedProtectionText([]string{"ru"}) {
-			t.Error("Russian direct-access subtitle must wrap without losing words")
+			t.Error("missing subtitle or verification line")
 		}
 	})
 	fyne.DoAndWait(func() {
