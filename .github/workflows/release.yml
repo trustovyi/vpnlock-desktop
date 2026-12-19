@@ -1,0 +1,180 @@
+name: release
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+  pull_request:
+
+permissions:
+  contents: write
+
+jobs:
+  # Консольное ядро — под все системы с одной машины (без cgo)
+  cli:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24" }
+      - run: go test ./...
+      - run: cd gui && go test ./license/...
+      # Релиз по тегу: номер в теге и в коде (const version) должны совпадать.
+      - name: version matches tag
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          want=${GITHUB_REF_NAME#v}
+          got=$(go run . --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          [ "$got" = "$want" ] || { echo "тег $GITHUB_REF_NAME, а в коде $got" >&2; exit 1; }
+      - name: build
+        env:
+          API_BASE: ${{ secrets.API_BASE }}
+          FRONT_IP: ${{ secrets.FRONT_IP }}
+          RELAY_IP: ${{ secrets.RELAY_IP }}
+          RELAY_HOST: ${{ secrets.RELAY_HOST }}
+          RELAY_SPARE_SHA256: ${{ secrets.RELAY_SPARE_SHA256 }}
+          RELAY_CERT_SHA256: ${{ secrets.RELAY_CERT_SHA256 }}
+        run: |
+          source scripts/license-flags.sh
+          mkdir -p dist
+          for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
+            os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=.exe
+            CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w $core_flags" -o dist/vpnlock-$os-$arch$ext .
+          done
+      - uses: actions/upload-artifact@v4
+        with: { name: cli, path: dist/* }
+
+  # Окно + значок: macOS (.app, Apple Silicon + Intel) в образе DMG с ярлыком «Программы».
+  # Подпись Developer ID и нотаризация включаются секретами MACOS_CERT_P12 (base64 .p12),
+  # MACOS_CERT_PASSWORD, MACOS_SIGN_IDENTITY, MACOS_NOTARY_KEY_P8 (base64 .p8),
+  # MACOS_NOTARY_KEY_ID, MACOS_NOTARY_ISSUER; без них — ad-hoc подпись, как раньше.
+  gui-macos:
+    runs-on: macos-latest
+    env:
+      HAS_SIGNING: ${{ secrets.MACOS_CERT_P12 != '' }}
+      HAS_NOTARY: ${{ secrets.MACOS_NOTARY_KEY_P8 != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24" }
+      - name: import Developer ID certificate
+        if: env.HAS_SIGNING == 'true'
+        env:
+          P12: ${{ secrets.MACOS_CERT_P12 }}
+          P12_PASSWORD: ${{ secrets.MACOS_CERT_PASSWORD }}
+        run: |
+          set -e
+          KC=$RUNNER_TEMP/signing.keychain-db
+          KC_PASS=$(openssl rand -hex 16)
+          echo "$P12" | base64 --decode > $RUNNER_TEMP/cert.p12
+          security create-keychain -p "$KC_PASS" "$KC"
+          security set-keychain-settings -lut 3600 "$KC"
+          security unlock-keychain -p "$KC_PASS" "$KC"
+          security import $RUNNER_TEMP/cert.p12 -k "$KC" -P "$P12_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -k "$KC_PASS" "$KC" >/dev/null
+          security list-keychains -d user -s "$KC" $(security list-keychains -d user | tr -d '"')
+          rm $RUNNER_TEMP/cert.p12
+      - name: notary key
+        if: env.HAS_NOTARY == 'true'
+        env:
+          P8: ${{ secrets.MACOS_NOTARY_KEY_P8 }}
+        run: echo "$P8" | base64 --decode > $RUNNER_TEMP/notary.p8
+      - name: build
+        env:
+          API_BASE: ${{ secrets.API_BASE }}
+          FRONT_IP: ${{ secrets.FRONT_IP }}
+          RELAY_IP: ${{ secrets.RELAY_IP }}
+          RELAY_HOST: ${{ secrets.RELAY_HOST }}
+          RELAY_SPARE_SHA256: ${{ secrets.RELAY_SPARE_SHA256 }}
+          RELAY_CERT_SHA256: ${{ secrets.RELAY_CERT_SHA256 }}
+          MACOS_SIGN_IDENTITY: ${{ env.HAS_SIGNING == 'true' && secrets.MACOS_SIGN_IDENTITY || '' }}
+          MACOS_NOTARY_KEY: ${{ env.HAS_NOTARY == 'true' && format('{0}/notary.p8', runner.temp) || '' }}
+          MACOS_NOTARY_KEY_ID: ${{ secrets.MACOS_NOTARY_KEY_ID }}
+          MACOS_NOTARY_ISSUER: ${{ secrets.MACOS_NOTARY_ISSUER }}
+          DMG_LAYOUT: "1"
+        run: |
+          (cd gui && go mod tidy)
+          VER=${GITHUB_REF_NAME#v}; [ "$VER" = "$GITHUB_REF_NAME" ] && VER=0.0.0
+          bash scripts/build-macos.sh "$VER"
+      - uses: actions/upload-artifact@v4
+        with: { name: gui-macos, path: "dist/vpnlock-macos.*" }
+
+  # Окно + значок в трее: Windows
+  gui-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: amd64 }
+          - { runner: ubuntu-22.04, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24" }
+      - name: build
+        env:
+          API_BASE: ${{ secrets.API_BASE }}
+          FRONT_IP: ${{ secrets.FRONT_IP }}
+          RELAY_IP: ${{ secrets.RELAY_IP }}
+          RELAY_HOST: ${{ secrets.RELAY_HOST }}
+          RELAY_SPARE_SHA256: ${{ secrets.RELAY_SPARE_SHA256 }}
+          RELAY_CERT_SHA256: ${{ secrets.RELAY_CERT_SHA256 }}
+        run: |
+          source scripts/license-flags.sh
+          set -e
+          mkdir -p build/vpnlock dist
+          GOOS=windows GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build -trimpath -ldflags="-s -w $core_flags" -o build/vpnlock/vpnlock.exe .
+          go install github.com/akavel/rsrc@latest
+          cd gui
+          "$(go env GOPATH)/bin/rsrc" -arch ${{ matrix.arch }} -ico icon.ico -o rsrc_windows_${{ matrix.arch }}.syso
+          go mod tidy
+          if [[ '${{ matrix.arch }}' == arm64 ]]; then
+            curl -fsSL --retry 3 https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz -o /tmp/llvm.tar.xz
+            echo "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  /tmp/llvm.tar.xz" | sha256sum -c -
+            tar -C /tmp -xf /tmp/llvm.tar.xz
+            export PATH="/tmp/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64/bin:$PATH"
+            export GOOS=windows GOARCH=arm64 CC=aarch64-w64-mingw32-clang CXX=aarch64-w64-mingw32-clang++
+          fi
+          CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -H windowsgui $license_flags" -o ../build/vpnlock/vpnlock-app.exe .
+          cd ../build && 7z a ../dist/vpnlock-windows-${{ matrix.arch }}.zip vpnlock >/dev/null
+      - uses: actions/upload-artifact@v4
+        with: { name: "gui-windows-${{ matrix.arch }}", path: dist/* }
+
+  # Окно + значок в трее: Linux
+  gui-linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: "1.24" }
+      - run: sudo apt-get update && sudo apt-get install -y libgl1-mesa-dev xorg-dev
+      - name: build
+        env:
+          API_BASE: ${{ secrets.API_BASE }}
+          FRONT_IP: ${{ secrets.FRONT_IP }}
+          RELAY_IP: ${{ secrets.RELAY_IP }}
+          RELAY_HOST: ${{ secrets.RELAY_HOST }}
+          RELAY_SPARE_SHA256: ${{ secrets.RELAY_SPARE_SHA256 }}
+          RELAY_CERT_SHA256: ${{ secrets.RELAY_CERT_SHA256 }}
+        run: |
+          source scripts/license-flags.sh
+          set -e
+          D=build/vpnlock-linux; mkdir -p $D dist
+          CGO_ENABLED=0 go build -trimpath -ldflags="-s -w $core_flags" -o $D/vpnlock .
+          (cd gui && go mod tidy && go build -trimpath -ldflags="-s -w $license_flags" -o ../$D/vpnlock-app .)
+          cp gui/Icon.png gui/vpnlock.desktop gui/install-linux.sh $D/
+          tar -C build -czf dist/vpnlock-linux-amd64.tar.gz vpnlock-linux
+      - uses: actions/upload-artifact@v4
+        with: { name: gui-linux, path: dist/* }
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/')
+    needs: [cli, gui-macos, gui-windows, gui-linux]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: out, merge-multiple: true }
+      - run: cd out && sha256sum * > SHA256SUMS.txt
+      - uses: softprops/action-gh-release@v2
+        with: { files: out/* }

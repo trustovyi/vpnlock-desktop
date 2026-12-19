@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=vpnlock
+Comment=Интернет только через VPN
+Exec=/opt/vpnlock/vpnlock-app
+Icon=/opt/vpnlock/Icon.png
+Categories=Network;Security;
+Terminal=false
