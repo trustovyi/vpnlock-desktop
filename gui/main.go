@@ -188,6 +188,7 @@ func (u *ui) setupTray() {
 }
 
 type ui struct {
+	versionLine  *supportLabel
 	headerLayout *fyne.Container
 	app          fyne.App
 	win          fyne.Window
@@ -252,6 +253,7 @@ func main() {
 	a := app.NewWithID("io.github.vpnlock")
 	u := newUI(a, license.ConfiguredClient(device()), license.UserStore(), readStatus, runElevated)
 	u.setupTray()
+	go u.checkUpdate()
 	u.render()
 
 	u.win.SetCloseIntercept(func() {
@@ -400,9 +402,10 @@ func (u *ui) build() {
 	header := container.NewThemeOverride(container.NewBorder(nil, nil, u.shield, nil, text), &windowStyle{Theme: base, header: true})
 	u.headerLayout = container.New(layout.NewCustomPaddedLayout(4, 7, 0, 0), header)
 	u.action = container.NewThemeOverride(u.toggle, &windowStyle{Theme: base})
+	u.versionLine = u.versionLabel().(*supportLabel)
 	u.win.SetFixedSize(true)
 	u.win.SetContent(container.NewPadded(container.NewVBox(
-		u.headerLayout, u.action, u.activation, u.account, u.applySettings, u.progress, u.errLabel, u.closeHint, u.versionLabel(),
+		u.headerLayout, u.action, u.activation, u.account, u.applySettings, u.progress, u.errLabel, u.closeHint, u.versionLine,
 	)))
 }
 
