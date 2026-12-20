@@ -49,20 +49,24 @@ func xmlText(s string) string {
 }
 
 func launchdPlist(label, exe string) string {
+	action, interval := "refresh", 1800
+	if exe == macApp+"/Contents/MacOS/vpnlock" {
+		action, interval = "scheduled", 60
+	}
 	return fmt.Sprintf(`<?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
   <key>Label</key><string>%s</string>
   <key>ProgramArguments</key>
-  <array><string>%s</string><string>refresh</string></array>
+  <array><string>%s</string><string>%s</string></array>
   <key>RunAtLoad</key><true/>
-  <key>StartInterval</key><integer>1800</integer>
+  <key>StartInterval</key><integer>%d</integer>
   <key>StandardOutPath</key><string>/var/log/vpnlock.log</string>
   <key>StandardErrorPath</key><string>/var/log/vpnlock.log</string>
 </dict>
 </plist>
-`, xmlText(label), xmlText(exe))
+`, xmlText(label), xmlText(exe), action, interval)
 }
 
 func uninstallScheduler() error {

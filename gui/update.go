@@ -3,166 +3,39 @@ package main
 import (
 	"bytes"
 	"crypto/ed25519"
-	"crypto/sha256"
-	"encoding/hex"
-	"encoding/json"
-	"errors"
-	"io"
-	"net/http"
+
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
-	"strconv"
-	"strings"
+
 	"time"
 
 	"fyne.io/fyne/v2"
+	"fyne.io/fyne/v2/container"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
 	"github.com/yourname/vpnlock/geoip"
+	"github.com/yourname/vpnlock/internal/update"
 )
 
-func newer(next, current string) bool {
-	parse := func(s string) ([3]int, bool) {
-		var parts [3]int
-		fields := strings.Split(s, ".")
-		if len(fields) != 3 {
-			return parts, false
-		}
-		for i, f := range fields {
-			n, err := strconv.Atoi(f)
-			if err != nil || n < 0 || strconv.Itoa(n) != f {
-				return parts, false
-			}
-			parts[i] = n
-		}
-		return parts, true
-	}
-	a, ok := parse(next)
-	b, valid := parse(current)
-	if !ok || !valid {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return a[i] > b[i]
-		}
-	}
-	return false
-}
-
-func packageName(platform, arch string) string {
-	switch platform {
-	case "darwin":
-		return "vpnlock-macos.dmg"
-	case "windows":
-		if arch == "arm64" || arch == "amd64" {
-			return "vpnlock-windows-" + arch + ".zip"
-		}
-	case "linux":
-		if arch == "amd64" {
-			return "vpnlock-linux-amd64.tar.gz"
-		}
-	}
-	return ""
-}
-
-var invalidUpdate = errors.New("invalid update")
-
-func fetchUpdate(url string, dst io.Writer, limit int64, timeout time.Duration) error {
-	client := http.Client{Timeout: timeout, CheckRedirect: func(req *http.Request, via []*http.Request) error {
-		if req.URL.Scheme != "https" || len(via) > 5 {
-			return invalidUpdate
-		}
-		return nil
-	}}
-	res, err := client.Get(url)
-	if err != nil {
-		return err
-	}
-	defer res.Body.Close()
-	if res.StatusCode != http.StatusOK || res.ContentLength > limit {
-		return invalidUpdate
-	}
-	n, err := io.Copy(dst, io.LimitReader(res.Body, limit+1))
-	if err != nil {
-		return err
-	}
-	if n == 0 || n > limit {
-		return invalidUpdate
-	}
-	return nil
-}
-
-// Never expose a partially downloaded installer or overwrite a previous download.
-func saveUpdate(url, dir, name, sum string) (string, error) {
-	f, err := os.CreateTemp(dir, ".vpnlock-*")
-	if err != nil {
-		return "", err
-	}
-	defer os.Remove(f.Name())
-	hash := sha256.New()
-	err = fetchUpdate(url, io.MultiWriter(f, hash), 512<<20, 10*time.Minute)
-	closeErr := f.Close()
-	if err != nil {
-		return "", err
-	}
-	if closeErr != nil {
-		return "", closeErr
-	}
-	if hex.EncodeToString(hash.Sum(nil)) != sum {
-		return "", invalidUpdate
-	}
-	target := filepath.Join(dir, strings.TrimSuffix(name, filepath.Ext(name))+"-"+strings.TrimPrefix(filepath.Base(f.Name()), ".vpnlock-")+filepath.Ext(name))
-	if err := os.Rename(f.Name(), target); err != nil {
-		return "", err
-	}
-	return target, nil
-}
-
-const updateBase = "https://github.com/trustovyi/vpnlock-desktop/releases"
-
-// Use a distinct signing domain: a valid license or GeoIP grant is never an update.
-const updateDomain = "vpnlock/update/v1:"
-
-type updateManifest struct {
-	Version string            `json:"version"`
-	Files   map[string]string `json:"files"`
-}
-
-func verifyUpdate(raw, signature []byte, key ed25519.PublicKey, current, name string) (string, string, bool) {
-	if len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, append([]byte(updateDomain), raw...), signature) {
-		return "", "", false
-	}
-	var m updateManifest
-	if json.Unmarshal(raw, &m) != nil || !newer(m.Version, current) {
-		return "", "", false
-	}
-	sum := m.Files[name]
-	digest, err := hex.DecodeString(sum)
-	if err != nil || len(digest) != sha256.Size {
-		return "", "", false
-	}
-	return m.Version, strings.ToLower(sum), true
-}
-
 func (u *ui) checkUpdate() {
-	name := packageName(runtime.GOOS, runtime.GOARCH)
+	name := update.PackageName(runtime.GOOS, runtime.GOARCH)
 	if name == "" {
 		return
 	}
-	const url = updateBase + "/latest/download/manifest.json"
+	const url = update.Base + "/latest/download/manifest.json"
 	var raw, sig bytes.Buffer
-	if fetchUpdate(url, &raw, 65536, 10*time.Second) != nil ||
-		fetchUpdate(url+".sig", &sig, ed25519.SignatureSize, 10*time.Second) != nil {
+	if update.Fetch(url, &raw, 65536, 10*time.Second) != nil ||
+		update.Fetch(url+".sig", &sig, ed25519.SignatureSize, 10*time.Second) != nil {
 		return
 	}
-	next, sum, ok := verifyUpdate(raw.Bytes(), sig.Bytes(), geoip.ReleaseKey(), u.session.Device().AppVersion, name)
+	next, sum, ok := update.Verify(raw.Bytes(), sig.Bytes(), geoip.ReleaseKey(), u.session.Device().AppVersion, name)
 	if !ok {
 		return
 	}
 	// Neither a server redirect nor a manifest field can select a different package.
-	target := updateBase + "/download/v" + next + "/" + name
+	target := update.Base + "/download/v" + next + "/" + name
 	fyne.Do(func() { u.offerUpdate(next, target, name, sum) })
 }
 
@@ -180,7 +53,7 @@ func (u *ui) offerUpdate(version, url, name, sum string) {
 			if err == nil {
 				dir := filepath.Join(home, "Downloads")
 				if err = os.MkdirAll(dir, 0700); err == nil {
-					path, err = saveUpdate(url, dir, name, sum)
+					path, err = update.Download(url, dir, name, sum)
 				}
 			}
 			fyne.Do(func() {
@@ -193,4 +66,94 @@ func (u *ui) offerUpdate(version, url, name, sum string) {
 			})
 		}()
 	}
+}
+
+const failedUpdate = "Не удалось обновиться, повторим позже"
+
+func (u *ui) watchUpdates(stop <-chan struct{}, exe string) {
+	tick := time.NewTicker(2 * time.Second)
+	defer tick.Stop()
+	for {
+		s := update.Read(configDir())
+		fyne.Do(func() { u.showUpdate(s, exe) })
+		select {
+		case <-stop:
+			return
+		case <-tick.C:
+		}
+	}
+}
+
+func (u *ui) showUpdate(s update.State, exe string) {
+	label := u.versionLine
+	current := u.session.Device().AppVersion
+	if update.Newer(s.Installed, current) && !u.busy && !u.requesting && !u.restarting {
+		if device().AppVersion != s.Installed {
+			return
+		}
+		// Relaunch in the original user session. The service never starts a GUI as root.
+		if err := exec.Command(exe).Start(); err != nil {
+			label.SetText(failedUpdate)
+			return
+		}
+		u.restarting = true
+		go u.app.Quit()
+		return
+	}
+	if s.Installed == current && current != "" && u.app.Preferences().String("notified-update") != current {
+		u.app.Preferences().SetString("notified-update", current)
+		u.noticeUntil = time.Now().Add(8 * time.Second)
+	}
+	if time.Now().Before(u.noticeUntil) {
+		label.SetText("vpnlock обновлён до " + current)
+		return
+	}
+	if s.Checked == 0 {
+		return
+	}
+	if u.originalVersion == nil {
+		u.originalVersion = u.versionLabel().(*supportLabel)
+	}
+	normal := u.originalVersion
+	label.copyInfo = normal.copyInfo
+	label.Importance = widget.MediumImportance
+	text := normal.Text
+	if update.Newer(s.Available, current) || s.Failed {
+		label.Importance = widget.HighImportance
+		text = "Доступна версия " + s.Available + " · Обновить"
+		if s.Failed {
+			text = failedUpdate + " · Обновить"
+		}
+		label.copyInfo = func() {
+			if err := update.SetFlag(configDir(), "request", true); err != nil {
+				label.SetText(failedUpdate)
+				return
+			}
+			u.requestedAt = s.Checked
+			label.SetText("Проверяем обновление…")
+		}
+		if u.requestedAt == s.Checked {
+			text = "Проверяем обновление…"
+		}
+	}
+	if label.Text != text {
+		label.SetText(text)
+	}
+}
+func (u *ui) updateSetting() fyne.CanvasObject {
+	if runtime.GOOS == "linux" {
+		blank := container.NewWithoutLayout()
+		blank.Hide()
+		return blank
+	}
+	c := widget.NewCheck("Обновлять автоматически", nil)
+	c.SetChecked(!update.Exists(update.Flag(configDir(), "disabled")))
+	c.OnChanged = func(enabled bool) {
+		if err := update.SetFlag(configDir(), "disabled", !enabled); err != nil {
+			c.Checked = !enabled
+			c.Refresh()
+			u.versionLine.SetText(failedUpdate)
+		}
+	}
+	return c
 }

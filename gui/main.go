@@ -230,11 +230,15 @@ func (u *ui) setupTray() {
 }
 
 type ui struct {
-	elapsed      *widget.Label
-	versionLine  *supportLabel
-	headerLayout *fyne.Container
-	app          fyne.App
-	win          fyne.Window
+	originalVersion *supportLabel
+	restarting      bool
+	noticeUntil     time.Time
+	requestedAt     int64
+	elapsed         *widget.Label
+	versionLine     *supportLabel
+	headerLayout    *fyne.Container
+	app             fyne.App
+	win             fyne.Window
 
 	session *license.Session
 	status  func() Status
@@ -296,8 +300,13 @@ func main() {
 	a := app.NewWithID("io.github.vpnlock")
 	u := newUI(a, license.ConfiguredClient(device()), license.UserStore(), readStatus, runElevated)
 	u.setupTray()
-	go u.checkUpdate()
 	stop := make(chan struct{})
+	if runtime.GOOS == "linux" {
+		go u.checkUpdate()
+	} else {
+		exe, _ := os.Executable()
+		go u.watchUpdates(stop, exe)
+	}
 	defer close(stop)
 	go u.runClock(stop)
 	u.render()

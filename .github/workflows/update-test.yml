@@ -1,0 +1,44 @@
+name: Windows update
+on:
+  push:
+    branches: [codex/service-updates]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  upgrade:
+    runs-on: windows-latest
+    timeout-minutes: 18
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache-dependency-path: |
+            go.sum
+            gui/go.sum
+      - name: Build test package
+        shell: bash
+        run: |
+          set -eu
+          mkdir -p new/vpnlock
+          go build -o new/vpnlock/vpnlock.exe .
+          (cd gui && go build -o ../new/vpnlock/vpnlock-app.exe .)
+          (cd new && 7z a ../next.zip vpnlock >/dev/null)
+          curl -fsSL --retry 2 https://github.com/trustovyi/vpnlock-desktop/releases/download/v0.8.6/vpnlock-windows-amd64.zip -o previous.zip
+          echo 'e0b4640119c68a512a85761f79a1b157c3de7cf3d460f898768f599f6fe89ed2  previous.zip' | sha256sum -c
+          7z x previous.zip -oold >/dev/null
+      - name: Check open and closed GUI with a scoped firewall rule
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          $env:VL_OLD = (Resolve-Path old/vpnlock).Path
+          $env:VL_PACKAGE = (Resolve-Path next.zip).Path
+          $rule = New-NetFirewallRule -DisplayName "VPNLock test" -Group "VPNLock" -Direction Outbound -Action Block -RemoteAddress 192.0.2.1
+          try {
+            go test -v ./internal/update .
+            if ($LASTEXITCODE) { throw 'upgrade failed' }
+            if ((Get-NetFirewallRule -Name $rule.Name).Enabled -ne 'True') { throw 'firewall rule lost' }
+          } finally { Remove-NetFirewallRule -Name $rule.Name }
