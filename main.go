@@ -18,7 +18,7 @@ import (
 	"github.com/yourname/vpnlock/geoip"
 )
 
-const version = "0.8.7"
+const version = "0.8.8"
 
 func usage() {
 	fmt.Print(`vpnlock ` + version + ` — интернет только через VPN
