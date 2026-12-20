@@ -11,10 +11,10 @@ func TestVerifiedProtectionText(t *testing.T) {
 		countries []string
 		want      string
 	}{
-		{nil, "Без VPN интернета нет · правила проверены ✓"},
-		{[]string{"ru"}, "Без VPN открываются только российские сайты · правила проверены ✓"},
-		{[]string{"ru", "by"}, "Без VPN открываются только сайты России и Беларуси · правила проверены ✓"},
-		{[]string{"ru", "by", "kz"}, "Без VPN открываются только сайты России, Беларуси и Казахстана · правила проверены ✓"},
+		{nil, "Без VPN интернета нет"},
+		{[]string{"ru"}, "Без VPN открываются только российские сайты"},
+		{[]string{"ru", "by"}, "Без VPN открываются только сайты России и Беларуси"},
+		{[]string{"ru", "by", "kz"}, "Без VPN открываются только сайты России, Беларуси и Казахстана"},
 	} {
 		if got := verifiedProtectionText(tc.countries); got != tc.want {
 			t.Errorf("%v: got %q, want %q", tc.countries, got, tc.want)

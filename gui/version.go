@@ -20,7 +20,7 @@ func (u *ui) versionLabel() fyne.CanvasObject {
 	l.Text = caption
 	l.Alignment = fyne.TextAlignCenter
 	l.SizeName = theme.SizeNameCaptionText
-	l.Importance = widget.LowImportance
+	l.Importance = widget.MediumImportance
 	l.copyInfo = func() {
 		if dev.ID == "" || dev.AppVersion == "" {
 			return
