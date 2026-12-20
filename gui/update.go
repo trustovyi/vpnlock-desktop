@@ -157,7 +157,7 @@ func (u *ui) checkUpdate() {
 		fetchUpdate(url+".sig", &sig, ed25519.SignatureSize, 10*time.Second) != nil {
 		return
 	}
-	next, sum, ok := verifyUpdate(raw.Bytes(), sig.Bytes(), geoip.Key(), u.session.Device().AppVersion, name)
+	next, sum, ok := verifyUpdate(raw.Bytes(), sig.Bytes(), geoip.ReleaseKey(), u.session.Device().AppVersion, name)
 	if !ok {
 		return
 	}

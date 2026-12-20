@@ -1,5 +1,5 @@
 // Run in a directory containing a verified release, before publication.
-// Only public data goes here. The license signer stays outside CI.
+// Only public data goes here. The release signer stays outside CI.
 import {createHash,verify,createPublicKey} from 'node:crypto'
 import {readFileSync,writeFileSync} from 'node:fs'
 
@@ -20,8 +20,8 @@ const raw=Buffer.from(JSON.stringify({version,files},null,2)+'\n')
 if(process.argv[3]==='prepare'){
  writeFileSync('manifest.json',raw)
 }else{
- const source=readFileSync(new URL('../geoip/geo.go',import.meta.url),'utf8')
- const x=source.match(/publicKey\s*=\s*"([^"]+)"/)[1]
+ const source=readFileSync(new URL('../geoip/release.go',import.meta.url),'utf8')
+ const x=source.match(/releasePublicKey\s*=\s*"([^"]+)"/)[1]
  const publicKey=createPublicKey({format:'jwk',key:{kty:'OKP',crv:'Ed25519',x}})
  if(!readFileSync('manifest.json').equals(raw) ||
    !verify(null,Buffer.concat([Buffer.from('vpnlock/update/v1:'),raw]),publicKey,readFileSync('manifest.json.sig'))){
