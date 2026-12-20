@@ -1,10 +1,12 @@
 package main
 
 import (
+	"bytes"
+	"crypto/ed25519"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
-
 	"io"
 	"net/http"
 	"os"
@@ -17,6 +19,7 @@ import (
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/dialog"
 	"fyne.io/fyne/v2/widget"
+	"github.com/yourname/vpnlock/geoip"
 )
 
 func newer(next, current string) bool {
@@ -117,38 +120,50 @@ func saveUpdate(url, dir, name, sum string) (string, error) {
 	return target, nil
 }
 
-// The source is fixed by the build, never supplied by the license or a user.
-var updateBase string
+const updateBase = "https://github.com/trustovyi/vpnlock-desktop/releases"
+
+// Use a distinct signing domain: a valid license or GeoIP grant is never an update.
+const updateDomain = "vpnlock/update/v1:"
+
+type updateManifest struct {
+	Version string            `json:"version"`
+	Files   map[string]string `json:"files"`
+}
+
+func verifyUpdate(raw, signature []byte, key ed25519.PublicKey, current, name string) (string, string, bool) {
+	if len(key) != ed25519.PublicKeySize || !ed25519.Verify(key, append([]byte(updateDomain), raw...), signature) {
+		return "", "", false
+	}
+	var m updateManifest
+	if json.Unmarshal(raw, &m) != nil || !newer(m.Version, current) {
+		return "", "", false
+	}
+	sum := m.Files[name]
+	digest, err := hex.DecodeString(sum)
+	if err != nil || len(digest) != sha256.Size {
+		return "", "", false
+	}
+	return m.Version, strings.ToLower(sum), true
+}
 
 func (u *ui) checkUpdate() {
 	name := packageName(runtime.GOOS, runtime.GOARCH)
-	if name == "" || !strings.HasPrefix(updateBase, "https://") {
+	if name == "" {
 		return
 	}
-	var buf strings.Builder
-	if fetchUpdate(updateBase+"/latest/download/VERSION", &buf, 64, 10*time.Second) != nil {
+	const url = updateBase + "/latest/download/manifest.json"
+	var raw, sig bytes.Buffer
+	if fetchUpdate(url, &raw, 65536, 10*time.Second) != nil ||
+		fetchUpdate(url+".sig", &sig, ed25519.SignatureSize, 10*time.Second) != nil {
 		return
 	}
-	next := strings.TrimSpace(buf.String())
-	if !newer(next, u.session.Device().AppVersion) {
+	next, sum, ok := verifyUpdate(raw.Bytes(), sig.Bytes(), geoip.Key(), u.session.Device().AppVersion, name)
+	if !ok {
 		return
 	}
-	base := updateBase + "/download/v" + next + "/"
-	buf.Reset()
-	if fetchUpdate(base+"SHA256SUMS.txt", &buf, 65536, 10*time.Second) != nil {
-		return
-	}
-	for _, line := range strings.Split(buf.String(), "\n") {
-		fields := strings.Fields(line)
-		if len(fields) != 2 || fields[1] != name {
-			continue
-		}
-		if digest, err := hex.DecodeString(fields[0]); err != nil || len(digest) != sha256.Size {
-			return
-		}
-		fyne.Do(func() { u.offerUpdate(next, base+name, name, fields[0]) })
-		return
-	}
+	// Neither a server redirect nor a manifest field can select a different package.
+	target := updateBase + "/download/v" + next + "/" + name
+	fyne.Do(func() { u.offerUpdate(next, target, name, sum) })
 }
 
 func (u *ui) offerUpdate(version, url, name, sum string) {

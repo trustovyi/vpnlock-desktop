@@ -175,6 +175,6 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with: { path: out, merge-multiple: true }
-      - run: cd out && echo "${GITHUB_REF_NAME#v}" > VERSION && sha256sum * > SHA256SUMS.txt
+      - run: cd out && sha256sum * > SHA256SUMS.txt
       - uses: softprops/action-gh-release@v2
-        with: { files: out/* }
+        with: { files: out/*, draft: true }

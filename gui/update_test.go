@@ -1,6 +1,7 @@
 package main
 
 import (
+	"crypto/ed25519"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -38,5 +39,31 @@ func TestVerifiedDownload(t *testing.T) {
 	}
 	if b, err := os.ReadFile(path); err != nil || string(b) != "abc" {
 		t.Fatal("missing download")
+	}
+}
+
+func TestSignedUpdate(t *testing.T) {
+	pub, priv, err := ed25519.GenerateKey(nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	raw := []byte(`{"version":"0.8.6","files":{"vpnlock-macos.dmg":"ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"}}`)
+	sig := ed25519.Sign(priv, append([]byte(updateDomain), raw...))
+	for _, tc := range []struct {
+		payload, proof []byte
+		version, file  string
+		valid          bool
+	}{
+		{raw, sig, "0.8.5", "vpnlock-macos.dmg", true},
+		{raw, nil, "0.8.5", "vpnlock-macos.dmg", false},
+		{raw, ed25519.Sign(priv, raw), "0.8.5", "vpnlock-macos.dmg", false},
+		{append(raw, ' '), sig, "0.8.5", "vpnlock-macos.dmg", false},
+		{raw, sig, "0.8.6", "vpnlock-macos.dmg", false},
+		{raw, sig, "0.8.5", "vpnlock-windows-arm64.zip", false},
+	} {
+		_, _, ok := verifyUpdate(tc.payload, tc.proof, pub, tc.version, tc.file)
+		if ok != tc.valid {
+			t.Errorf("unexpected result for %s %s", tc.version, tc.file)
+		}
 	}
 }
