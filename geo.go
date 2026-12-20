@@ -32,6 +32,9 @@ func importGeo(path string) error {
 	if err != nil {
 		return err
 	}
+	if err := ensureStatusDir(configDir()); err != nil {
+		return err
+	}
 	return b.Save(geoFile(), geoip.Key())
 }
 

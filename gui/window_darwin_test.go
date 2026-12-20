@@ -5,6 +5,7 @@ package main
 import (
 	"context"
 	"crypto/x509"
+	"encoding/json"
 	"image/png"
 	"os"
 	"os/exec"
@@ -41,6 +42,7 @@ func TestMain(m *testing.M) {
 }
 
 type fakeCore struct {
+	path    string
 	mu      sync.Mutex
 	state   Status
 	actions []string
@@ -49,6 +51,9 @@ type fakeCore struct {
 func (c *fakeCore) read() Status {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.path != "" {
+		return readStatusFile(c.path, 0)
+	}
 	return c.state
 }
 
@@ -60,9 +65,15 @@ func (c *fakeCore) run(_ string, args ...string) (string, error) {
 		args = args[:len(args)-2]
 	}
 	switch args[0] {
-	case "on", "off":
-		c.state.Active = args[0] == "on"
-		c.state.Enabled = c.state.Active
+	case "off":
+		c.state.Active = false
+		c.state.Enabled = false
+		c.state.ActiveSince = 0
+	case "on":
+		c.state.Active = true
+		c.state.Enabled = true
+		c.state.ActiveSince = time.Now().Unix()
+		fallthrough
 	case "set":
 		if len(args) == 3 && args[1] == "--server" {
 			c.state.Servers = strings.Split(args[2], ",")
@@ -73,6 +84,13 @@ func (c *fakeCore) run(_ string, args ...string) (string, error) {
 		}
 	}
 	c.state.Updated = "mock"
+	if c.path != "" {
+		b, err := json.Marshal(c.state)
+		if err != nil {
+			return "", err
+		}
+		return "", os.WriteFile(c.path, b, 0644)
+	}
 	return "", nil
 }
 
@@ -89,7 +107,7 @@ func TestMacLicenseWindow(t *testing.T) {
 	d := license.Device{ID: "test-device", Name: "test-host", OS: "darwin", AppVersion: "test"}
 	client := m.Client(d)
 	store := license.NewStore(filepath.Join(t.TempDir(), "license.json"))
-	core := &fakeCore{}
+	core := &fakeCore{path: filepath.Join(t.TempDir(), "status.json")}
 	var u *ui
 	fyne.DoAndWait(func() {
 		u = newUI(windowApp, client, store, core.read, core.run)
@@ -98,6 +116,9 @@ func TestMacLicenseWindow(t *testing.T) {
 		u.win.Show()
 	})
 
+	stop := make(chan struct{})
+	defer close(stop)
+	go u.runClock(stop)
 	wait := func(description string, ready func() bool) {
 		t.Helper()
 		deadline := time.Now().Add(5 * time.Second)
@@ -164,12 +185,8 @@ func TestMacLicenseWindow(t *testing.T) {
 		u.key.SetText(mocklicense.Key)
 		u.activateKey()
 	})
-	wait("activation offers settings without applying", func() bool {
-		return !u.requesting && u.applySettings.Visible() && core.read().Updated == ""
-	})
-	fyne.DoAndWait(u.applyPending)
-	wait("initial settings applied", func() bool {
-		return u.licenseStatus() == license.Active && !u.busy && slices.Equal(core.read().Direct, []string{"ru"})
+	wait("clean activation without settings banner", func() bool {
+		return u.licenseStatus() == license.Active && !u.requesting && !u.applySettings.Visible() && core.read().Updated == "" && !u.elapsed.Visible()
 	})
 	capture("03-protection-off", mainWindow)
 	var offSize fyne.Size
@@ -180,7 +197,10 @@ func TestMacLicenseWindow(t *testing.T) {
 		}
 	})
 	fyne.DoAndWait(u.onToggle)
-	wait("protection on", func() bool { return !u.busy && u.running() })
+	wait("protection on", func() bool {
+		return !u.busy && u.st.Active && u.elapsed.Visible() && !u.applySettings.Visible() && u.title.Text == "Защита включена" && slices.Equal(u.st.Direct, []string{"ru"})
+	})
+	wait("elapsed seconds advance without a status rewrite", func() bool { return u.elapsed.Text != "" && u.elapsed.Text != "0:00:00" })
 	capture("04-protection-on", mainWindow)
 	fyne.DoAndWait(func() {
 		if !u.check.Visible() || u.check.Text != "правила проверены ✓" ||
@@ -195,7 +215,7 @@ func TestMacLicenseWindow(t *testing.T) {
 	})
 	fyne.DoAndWait(u.onToggle)
 	wait("window shrinks when protection is switched off", func() bool {
-		return !u.busy && !u.running() && !u.closeHint.Visible() && u.win.Canvas().Size() == offSize
+		return !u.busy && !u.running() && !u.elapsed.Visible() && !u.closeHint.Visible() && u.win.Canvas().Size() == offSize
 	})
 	fyne.DoAndWait(u.onToggle)
 	wait("protection on before editing settings", func() bool { return !u.busy && u.running() })
@@ -211,6 +231,8 @@ func TestMacLicenseWindow(t *testing.T) {
 		st := core.read()
 		return !u.busy && slices.Equal(st.Servers, []string{"192.0.2.10", "192.0.2.22"}) && !st.AllowLAN
 	})
+	// Let GLFW process the initial focus and cursor events before closing.
+	time.Sleep(250 * time.Millisecond)
 	fyne.DoAndWait(func() { u.advanced.win.Close() })
 	wait("advanced window closed", func() bool { return u.advanced == nil })
 	fyne.DoAndWait(u.openAdvanced)
@@ -222,15 +244,11 @@ func TestMacLicenseWindow(t *testing.T) {
 
 	m.SetAccount(license.Active, license.Settings{Direct: []string{"ru"}, Allow: []string{"192.0.2.11"}, AllowLAN: true})
 	fyne.DoAndWait(u.checkLicense)
-	wait("background refresh offers settings without applying", func() bool {
-		return !u.requesting && !u.busy && u.applySettings.Visible() &&
-			slices.Equal(core.read().Servers, []string{"192.0.2.10", "192.0.2.22"})
+	wait("automatic address refresh preserves local settings", func() bool {
+		st := core.read()
+		return !u.requesting && !u.busy && !u.applySettings.Visible() && !st.AllowLAN &&
+			slices.Equal(st.Servers, []string{"192.0.2.11", "192.0.2.22"})
 	})
-	fyne.DoAndWait(u.applyPending)
-	wait("updated settings applied", func() bool {
-		return !u.busy && slices.Equal(core.read().Servers, []string{"192.0.2.11", "192.0.2.22"})
-	})
-
 	fyne.DoAndWait(func() {
 		u.coreError = "устаревшая ошибка"
 		u.checkLicense()
@@ -309,7 +327,7 @@ func TestDevLicenseWindow(t *testing.T) {
 	if err != nil {
 		t.Fatal("dev activation fixture unavailable")
 	}
-	core := &fakeCore{}
+	core := &fakeCore{path: filepath.Join(t.TempDir(), "status.json")}
 	store := license.NewStore(filepath.Join(t.TempDir(), "license.json"))
 	client := license.ConfiguredClient(license.Device{
 		ID: strings.Repeat("a", 32), Name: "macOS integration test", OS: "darwin", AppVersion: "0.7.2",
@@ -336,17 +354,13 @@ func TestDevLicenseWindow(t *testing.T) {
 		fyne.DoAndWait(func() { uiError = u.licenseError })
 		t.Fatalf("%s timed out. Window error: %s", label, uiError)
 	}
-	waitFor("signed dev activation offers settings", func() bool {
-		return !u.requesting && !u.busy && u.applySettings.Visible() && core.read().Updated == ""
-	})
-	fyne.DoAndWait(u.applyPending)
-	waitFor("signed dev settings applied", func() bool {
-		return !u.requesting && !u.busy && u.licenseStatus() == license.Active &&
-			slices.Equal(core.read().Servers, []string{"192.0.2.10"})
+	waitFor("signed dev activation without settings banner", func() bool {
+		return !u.requesting && !u.busy && u.licenseStatus() == license.Active && !u.applySettings.Visible() && core.read().Updated == ""
 	})
 	fyne.DoAndWait(u.onToggle)
-	waitFor("simulated protection", func() bool { return !u.busy && u.st.Active })
-
+	waitFor("simulated protection", func() bool {
+		return !u.busy && u.st.Active && slices.Equal(core.read().Servers, []string{"192.0.2.10"})
+	})
 	fyne.DoAndWait(u.checkLicense)
 	waitFor("signed dev status", func() bool { return u.licenseStatus() == license.Active && !u.requesting && !u.busy })
 	fyne.DoAndWait(u.deactivate)
