@@ -15,6 +15,9 @@ func asQuote(s string) string {
 
 // runElevated показывает стандартное окно macOS с запросом пароля администратора.
 func runElevated(bin string, args ...string) (string, error) {
+	if len(args) == 1 && args[0] == "status" {
+		return runElevatedPrompt("vpnlock проверяет состояние защиты.", bin, args...)
+	}
 	return runElevatedPrompt("vpnlock меняет правила сетевого фильтра.", bin, args...)
 }
 

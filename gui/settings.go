@@ -284,9 +284,13 @@ func sameMembers(a, b []string) bool {
 }
 
 func pendingArgs(view license.View, st Status, canRefresh bool) []string {
+	// The first on command already includes the complete activation settings.
+	if st.unreadable || (st.Updated == "" && !st.Enabled && !st.Active) {
+		return nil
+	}
 	if view.Account.Status == license.Active {
 		cfg, err := settings(view)
-		if err == nil && (st.Updated == "" || st.SubHost != "" || st.AllowLAN != cfg.lan ||
+		if err == nil && (st.SubHost != "" || st.AllowLAN != cfg.lan ||
 			!sameMembers(st.Direct, cfg.direct) || !sameMembers(st.Servers, cfg.servers)) {
 			return cfg.args("set")
 		}
@@ -325,6 +329,10 @@ func (u *ui) onToggle() {
 		return
 	}
 	u.st = u.status()
+	if u.st.unreadable {
+		u.runCore("Проверяю статус…", "status")
+		return
+	}
 	if u.running() {
 		u.runCore("Выключаю…", "off")
 		return

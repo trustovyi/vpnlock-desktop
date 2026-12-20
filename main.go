@@ -18,7 +18,7 @@ import (
 	"github.com/yourname/vpnlock/geoip"
 )
 
-const version = "0.8.5"
+const version = "0.8.6"
 
 func usage() {
 	fmt.Print(`vpnlock ` + version + ` — интернет только через VPN
@@ -252,6 +252,21 @@ func applyFlags(cmd string, rest []string) Config {
 	return cfg
 }
 
+// Record the actual application time, before verification and launchd setup.
+// A refresh of an already active firewall keeps its original start.
+var appliedAt int64
+
+func applyProtection(p Plan) error {
+	active := backendActive()
+	if err := backendOn(p); err != nil {
+		return err
+	}
+	if !active {
+		appliedAt = time.Now().Unix()
+	}
+	return nil
+}
+
 func turnOn(cfg Config) error {
 	if cfg.Subscription != "" {
 		if err := refreshSubscription(&cfg); err != nil {
@@ -275,7 +290,7 @@ func turnOn(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if err := backendOn(p); err != nil {
+	if err := applyProtection(p); err != nil {
 		return err
 	}
 	cfg.Enabled = true
@@ -310,6 +325,7 @@ func turnOn(cfg Config) error {
 }
 
 func turnOff() error {
+	appliedAt = 0
 	if err := backendOff(); err != nil {
 		return err
 	}
@@ -357,7 +373,7 @@ func refreshReady(cfg Config) error {
 	if err != nil {
 		return err
 	}
-	if err := backendOn(p); err != nil {
+	if err := applyProtection(p); err != nil {
 		return err
 	}
 	cfg.GeoVersion = p.GeoVersion
@@ -389,9 +405,9 @@ func printStatus(cfg Config) {
 	}
 	fmt.Printf("Разрешённые IP: %s | Локальная сеть: %s\n", srv, lan)
 	if cfg.Subscription != "" {
-		fmt.Printf("Подписка: серверов %d, обновлена %s\n", len(cfg.SubServers), orDash(cfg.SubUpdated))
+		fmt.Printf("Подписка CLI: серверов %d, обновлена %s\n", len(cfg.SubServers), orDash(cfg.SubUpdated))
 	} else {
-		fmt.Println("Подписка: не задана")
+		fmt.Println("URL подписки для CLI: не задан (не относится к лицензии VPNLock)")
 	}
 	if backendActive() {
 		for _, c := range verifyRules(parsePrefixes(cfg.Applied), mustDirect(cfg.Direct)) {

@@ -27,6 +27,7 @@ import (
 
 	"github.com/yourname/vpnlock/geoip"
 	"github.com/yourname/vpnlock/gui/license"
+	"github.com/yourname/vpnlock/internal/boot"
 )
 
 var (
@@ -62,18 +63,20 @@ type EntryStatus struct {
 
 // Status — копия структуры из ядра (status.json).
 type Status struct {
-	GeoVersion string        `json:"geo_version"`
-	Version    string        `json:"version"`
-	Enabled    bool          `json:"enabled"`
-	Active     bool          `json:"active"`
-	Servers    []string      `json:"servers"`
-	SubHost    string        `json:"sub_host"`
-	AllowLAN   bool          `json:"allow_lan"`
-	LastError  string        `json:"last_error"`
-	Updated    string        `json:"updated"`
-	Checks     []Check       `json:"checks"`
-	Entries    []EntryStatus `json:"entries"`
-	Direct     []string      `json:"direct"`
+	unreadable  bool
+	ActiveSince int64         `json:"active_since,omitempty"`
+	GeoVersion  string        `json:"geo_version"`
+	Version     string        `json:"version"`
+	Enabled     bool          `json:"enabled"`
+	Active      bool          `json:"active"`
+	Servers     []string      `json:"servers"`
+	SubHost     string        `json:"sub_host"`
+	AllowLAN    bool          `json:"allow_lan"`
+	LastError   string        `json:"last_error"`
+	Updated     string        `json:"updated"`
+	Checks      []Check       `json:"checks"`
+	Entries     []EntryStatus `json:"entries"`
+	Direct      []string      `json:"direct"`
 }
 
 func (s Status) checksOK() bool {
@@ -128,11 +131,50 @@ func configDir() string {
 }
 
 func readStatus() Status {
+	return readStatusFile(filepath.Join(configDir(), "status.json"), boot.Start())
+}
+
+func readStatusFile(path string, bootTime int64) Status {
 	st := Status{AllowLAN: true}
-	if data, err := os.ReadFile(filepath.Join(configDir(), "status.json")); err == nil {
-		_ = json.Unmarshal(data, &st)
+	data, err := os.ReadFile(path)
+	if errors.Is(err, os.ErrNotExist) {
+		return st
+	}
+	if err != nil || json.Unmarshal(data, &st) != nil || st.Updated == "" || (st.Active && st.ActiveSince > 0 && st.ActiveSince < bootTime) {
+		return Status{unreadable: true}
 	}
 	return st
+}
+
+func elapsedText(seconds int64) string {
+	seconds = max(seconds, 0)
+	return fmt.Sprintf("%d:%02d:%02d", seconds/3600, seconds/60%60, seconds%60)
+}
+
+// The clock only repaints the label. The service owns the start time.
+func (u *ui) runClock(stop <-chan struct{}) {
+	clock := time.NewTicker(time.Second)
+	defer clock.Stop()
+	for {
+		select {
+		case <-stop:
+			return
+		case <-clock.C:
+			fyne.Do(u.updateElapsed)
+		}
+	}
+}
+
+func (u *ui) updateElapsed() {
+	if !u.st.Active || u.st.ActiveSince <= 0 || u.st.unreadable {
+		u.elapsed.Hide()
+		return
+	}
+	text := elapsedText(time.Now().Unix() - u.st.ActiveSince)
+	if text != u.elapsed.Text {
+		u.elapsed.SetText(text)
+	}
+	u.elapsed.Show()
 }
 
 // corePath — ядро лежит рядом с окном (в .app — в Contents/MacOS).
@@ -188,6 +230,7 @@ func (u *ui) setupTray() {
 }
 
 type ui struct {
+	elapsed      *widget.Label
 	versionLine  *supportLabel
 	headerLayout *fyne.Container
 	app          fyne.App
@@ -254,6 +297,9 @@ func main() {
 	u := newUI(a, license.ConfiguredClient(device()), license.UserStore(), readStatus, runElevated)
 	u.setupTray()
 	go u.checkUpdate()
+	stop := make(chan struct{})
+	defer close(stop)
+	go u.runClock(stop)
 	u.render()
 
 	u.win.SetCloseIntercept(func() {
@@ -268,6 +314,7 @@ func main() {
 		watch := networkWatch{last: id, candidate: id, checked: time.Now()}
 		poll := time.NewTicker(10 * time.Second)
 		refresh := time.NewTicker(3 * time.Second)
+
 		defer poll.Stop()
 		defer refresh.Stop()
 		fyne.Do(u.checkLicense)
@@ -358,6 +405,8 @@ func (u *ui) build() {
 	u.shield = canvas.NewImageFromResource(shieldOff)
 	u.shield.FillMode = canvas.ImageFillContain
 	u.shield.SetMinSize(fyne.NewSize(44, 44))
+	u.elapsed = widget.NewLabel("")
+	u.elapsed.TextStyle = fyne.TextStyle{Monospace: true}
 	u.title = bold("")
 	u.title.SizeName = theme.SizeNameSubHeadingText
 	u.subtitle = widget.NewLabel("")
@@ -398,7 +447,7 @@ func (u *ui) build() {
 	gearArea := canvas.NewRectangle(nil)
 	gearArea.SetMinSize(fyne.NewSize(44, 44))
 	gear := container.NewStack(gearArea, u.gear)
-	text := container.NewVBox(container.NewBorder(nil, nil, nil, gear, container.New(layout.NewCustomPaddedLayout(8, 0, 0, 0), u.title)), u.subtitle, u.check)
+	text := container.NewVBox(container.NewBorder(nil, nil, nil, gear, container.NewVBox(u.title, u.elapsed)), u.subtitle, u.check)
 	header := container.NewThemeOverride(container.NewBorder(nil, nil, u.shield, nil, text), &windowStyle{Theme: base, header: true})
 	u.headerLayout = container.New(layout.NewCustomPaddedLayout(4, 7, 0, 0), header)
 	u.action = container.NewThemeOverride(u.toggle, &windowStyle{Theme: base})
@@ -424,12 +473,20 @@ func (u *ui) render() {
 		u.shield.Resource = shieldOn
 		u.title.SetText("Защита включена")
 	}
+	if u.st.unreadable {
+		u.title.SetText("Статус недоступен")
+	} else if running && !u.st.Active {
+		u.title.SetText("Защита не активна")
+	}
+	u.updateElapsed()
 	u.subtitle.Show()
 	u.check.Hide()
 	u.headerLayout.Layout = layout.NewCustomPaddedLayout(4, 11, 0, 0)
 	switch {
 	case u.busy:
 		u.subtitle.SetText(u.coreMessage)
+	case u.st.unreadable:
+		u.subtitle.SetText("Нужна проверка состояния защиты")
 	case !licensed && running:
 		u.subtitle.SetText("Защита включена · можно выключить")
 	case !licensed:
@@ -487,15 +544,18 @@ func (u *ui) render() {
 	}
 	enabled(u.activate, !u.requesting)
 	enabled(u.key, !u.requesting)
-	visible(u.action, licensed || running)
+	visible(u.action, licensed || running || u.st.unreadable)
 	u.toggle.SetText("Включить")
 	u.toggle.Importance = widget.HighImportance
 	if running {
 		u.toggle.SetText("Выключить")
 		u.toggle.Importance = widget.DangerImportance
 	}
+	if u.st.unreadable {
+		u.toggle.SetText("Проверить статус")
+	}
 	missingGeo := status == license.Active && len(view.Settings.Direct) > 0 && view.GeoVersion == ""
-	canToggle := !u.busy && (running || (status == license.Active && !missingGeo))
+	canToggle := !u.busy && (u.st.unreadable || running || (status == license.Active && !missingGeo))
 	enabled(u.toggle, canToggle)
 	visible(u.applySettings, len(pendingArgs(view, u.st, u.session.CanRefresh())) != 0)
 	enabled(u.applySettings, !u.busy && !u.requesting)
@@ -538,6 +598,11 @@ func (u *ui) render() {
 		icon, text := trayOff, "⚪ Защита выключена"
 		if running {
 			icon, text = trayOn, "✅ Защита включена"
+		}
+		if u.st.unreadable {
+			text = "Статус недоступен"
+		} else if running && !u.st.Active {
+			icon, text = trayOff, "Защита не активна"
 		}
 		label := u.toggle.Text
 		if u.trayState.Label != text || u.trayTog.Label != label || u.trayTog.Disabled == canToggle {
