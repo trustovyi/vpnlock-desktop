@@ -75,3 +75,6 @@ func uninstallScheduler() error {
 }
 
 func schedulerInstalled() bool { _, err := os.Stat(unitService); return err == nil }
+
+func scheduled() error      { return refresh() }
+func installedBundle() bool { return false }

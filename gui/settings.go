@@ -69,7 +69,7 @@ func (u *ui) openAdvanced() {
 
 	a.win.SetFixedSize(true)
 	a.win.SetContent(container.NewPadded(container.NewVBox(
-		a.lan, widget.NewSeparator(), bold("Свои адреса"),
+		a.lan, u.updateSetting(), widget.NewSeparator(), bold("Свои адреса"),
 		container.NewBorder(nil, nil, nil, a.addBtn, a.add), a.addErr, a.scroll,
 		a.save, widget.NewSeparator(), a.unlink, u.versionLabel(),
 	)))

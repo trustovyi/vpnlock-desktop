@@ -1,7 +1,8 @@
 // Run in a directory containing a verified release, before publication.
 // Only public data goes here. The release signer stays outside CI.
-import {createHash,verify,createPublicKey} from 'node:crypto'
-import {readFileSync,writeFileSync} from 'node:fs'
+import {createHash,verify,createPublicKey,createPrivateKey,sign} from 'node:crypto'
+import {homedir} from 'node:os'
+import {readFileSync,writeFileSync,openSync,fstatSync,constants,closeSync} from 'node:fs'
 
 const version=process.argv[2]
 if (!/^\d+\.\d+\.\d+$/.test(version)) throw Error('expected version x.y.z')
@@ -23,8 +24,26 @@ if(process.argv[3]==='prepare'){
  const source=readFileSync(new URL('../geoip/release.go',import.meta.url),'utf8')
  const x=source.match(/releasePublicKey\s*=\s*"([^"]+)"/)[1]
  const publicKey=createPublicKey({format:'jwk',key:{kty:'OKP',crv:'Ed25519',x}})
+ const message=Buffer.concat([Buffer.from('vpnlock/update/v1:'),raw])
+ if(process.argv[3]==='sign'){
+   if(process.env.CI) throw Error('local signing only')
+   const fd=openSync(homedir()+'/nvpn-backups/2026-12-20-vpnlock-release/manifest.pem',constants.O_RDONLY|constants.O_NOFOLLOW)
+   try {
+     const st=fstatSync(fd)
+     if(!st.isFile() || st.uid!==process.getuid() || (st.mode&0o777)!==0o600) throw Error('expected owner-only key file')
+     const pem=readFileSync(fd)
+     try {
+       const key=createPrivateKey(pem)
+       if(!createPublicKey(key).equals(publicKey)) throw Error('unexpected release key')
+       const sig=sign(null,message,key)
+       if(!verify(null,message,publicKey,sig)) throw Error('signature check failed')
+       writeFileSync('manifest.json',raw,{flag:'wx'})
+       writeFileSync('manifest.json.sig',sig,{flag:'wx'})
+     } finally {pem.fill(0)}
+   } finally {closeSync(fd)}
+ }
  if(!readFileSync('manifest.json').equals(raw) ||
-   !verify(null,Buffer.concat([Buffer.from('vpnlock/update/v1:'),raw]),publicKey,readFileSync('manifest.json.sig'))){
+   !verify(null,message,publicKey,readFileSync('manifest.json.sig'))){
    throw Error('invalid signature')
  }
  console.log('### VirusTotal\n\nСсылки по SHA-256. Наличие отчёта зависит от базы VirusTotal.\n')

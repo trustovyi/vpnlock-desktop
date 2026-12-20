@@ -18,7 +18,7 @@ import (
 	"github.com/yourname/vpnlock/geoip"
 )
 
-const version = "0.8.6"
+const version = "0.8.7"
 
 func usage() {
 	fmt.Print(`vpnlock ` + version + ` — интернет только через VPN
@@ -90,11 +90,30 @@ func main() {
 		if cfg.Enabled {
 			exitOn(turnOn(cfg))
 		}
+	case "setup-updates":
+		if !installedBundle() {
+			exitOn(fmt.Errorf("install the app in the system applications directory first"))
+			return
+		}
+		ensureAdmin(args)
+		exitOn(installScheduler())
+	case "scheduled":
+		if !isAdmin() {
+			exitOn(fmt.Errorf("administrator required"))
+			return
+		}
+		exitOn(scheduled())
 	case "refresh":
 		if !isAdmin() {
 			exitOn(fmt.Errorf("нужны права администратора"))
 		}
-		exitOn(refresh())
+		// Existing macOS launchd jobs still invoke "refresh" until re-enrolled.
+		if runtime.GOOS == "darwin" && installedBundle() && os.Getppid() == 1 {
+			statusCmd = false
+			exitOn(scheduled())
+		} else {
+			exitOn(refresh())
+		}
 	case "rules":
 		cfg := applyFlags(cmd, rest)
 		target := runtime.GOOS
@@ -332,7 +351,9 @@ func turnOff() error {
 	cfg := loadConfig()
 	cfg.Enabled = false
 	_ = saveConfig(cfg)
-	_ = uninstallScheduler()
+	if !installedBundle() {
+		_ = uninstallScheduler()
+	}
 	fmt.Println("⚪ ВЫКЛЮЧЕНО: интернет работает и без VPN.")
 	return nil
 }

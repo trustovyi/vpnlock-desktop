@@ -4,6 +4,7 @@ package main
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 )
 
@@ -12,15 +13,20 @@ func goos() string { return "windows" }
 const taskName = "VPNLock Refresh"
 
 // Правила брандмауэра на Windows переживают перезагрузку сами,
-// задача нужна только для обновления подписки каждые 30 минут.
+// задача принимает ручной запрос раз в минуту. Плановая проверка раз в 30 минут.
 func installScheduler() error {
-	exe, err := copySelf()
+	exe, err := os.Executable()
+	action, interval := "scheduled", "1"
+	if !installedBundle() {
+		exe, err = copySelf()
+		action, interval = "refresh", "30"
+	}
 	if err != nil {
 		return err
 	}
 	out, err := exec.Command("schtasks", "/Create", "/F", "/TN", taskName,
-		"/TR", fmt.Sprintf(`"%s" refresh`, exe),
-		"/SC", "MINUTE", "/MO", "30", "/RU", "SYSTEM", "/RL", "HIGHEST").CombinedOutput()
+		"/TR", fmt.Sprintf(`"%s" %s`, exe, action),
+		"/SC", "MINUTE", "/MO", interval, "/RU", "SYSTEM", "/RL", "HIGHEST").CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("schtasks: %v %s", err, out)
 	}
@@ -32,7 +38,7 @@ func uninstallScheduler() error {
 	return nil
 }
 
-// Правила брандмауэра сохраняются сами; задача нужна для обновления подписки.
+// Правила брандмауэра сохраняются сами; задача обслуживает подписку и приложение.
 func schedulerInstalled() bool {
 	return exec.Command("schtasks", "/Query", "/TN", taskName).Run() == nil
 }

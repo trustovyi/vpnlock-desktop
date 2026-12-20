@@ -2,7 +2,7 @@ package main
 
 import (
 	"errors"
-	"path/filepath"
+	"path"
 	"strings"
 )
 
@@ -13,10 +13,10 @@ var errNotInApplications = errors.New("vpnlock запущен не из папк
 
 // appBundle возвращает путь к .app, если exe лежит в X.app/Contents/MacOS/.
 func appBundle(exe string) (string, bool) {
-	macos := filepath.Dir(exe)
-	contents := filepath.Dir(macos)
-	bundle := filepath.Dir(contents)
-	if filepath.Base(macos) != "MacOS" || filepath.Base(contents) != "Contents" || !strings.HasSuffix(bundle, ".app") {
+	macos := path.Dir(exe)
+	contents := path.Dir(macos)
+	bundle := path.Dir(contents)
+	if path.Base(macos) != "MacOS" || path.Base(contents) != "Contents" || !strings.HasSuffix(bundle, ".app") {
 		return "", false
 	}
 	return bundle, true
@@ -24,7 +24,7 @@ func appBundle(exe string) (string, bool) {
 
 // inApplications — .app лежит прямо в /Applications (не в подпапке, не в ~/Applications).
 func inApplications(bundle string) bool {
-	return filepath.Dir(bundle) == "/Applications"
+	return path.Dir(bundle) == "/Applications"
 }
 
 // daemonTarget выбирает файл для службы: ядро внутри .app — только из /Applications,
