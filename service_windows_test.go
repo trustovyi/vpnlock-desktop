@@ -30,7 +30,7 @@ func TestWindowsUpgrade(t *testing.T) {
 			}
 		}
 		core := filepath.Join(dir, "vpnlock.exe")
-		if err := checkCore(core, "0.8.6"); err != nil {
+		if err := checkCore(core, "0.8.8"); err != nil {
 			t.Fatal(err)
 		}
 		if opened {
@@ -52,19 +52,19 @@ func TestWindowsUpgrade(t *testing.T) {
 			}
 		}
 		stop := errors.New("stop")
-		if err := replaceWindows(dir, newFile, "0.8.7", func() error { return stop }); !errors.Is(err, stop) {
+		if err := replaceWindows(dir, newFile, "0.8.9", func() error { return stop }); !errors.Is(err, stop) {
 			t.Fatal(err)
 		}
-		if err := checkCore(core, "0.8.6"); err != nil {
+		if err := checkCore(core, "0.8.8"); err != nil {
 			t.Fatal(err)
 		}
-		if err := replaceWindows(dir, newFile, "0.8.7", func() error { return nil }); err != nil {
+		if err := replaceWindows(dir, newFile, "0.8.9", func() error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if !backendActive() {
 			t.Fatal("VPNLock test rule missing after upgrade")
 		}
-		if err := checkCore(core, "0.8.7"); err != nil {
+		if err := checkCore(core, "0.8.9"); err != nil {
 			t.Fatal(err)
 		}
 	}

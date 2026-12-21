@@ -9,6 +9,8 @@ import (
 
 	"fyne.io/fyne/v2"
 	"fyne.io/fyne/v2/container"
+	"fyne.io/fyne/v2/dialog"
+	"fyne.io/fyne/v2/layout"
 	"fyne.io/fyne/v2/theme"
 	"fyne.io/fyne/v2/widget"
 
@@ -21,7 +23,7 @@ type advancedUI struct {
 	win fyne.Window
 
 	own      []string
-	lan      *widget.Check
+	lan      *settingSwitch
 	lanDirty bool
 	live     map[string]EntryStatus
 	add      *widget.Entry
@@ -42,11 +44,11 @@ func (u *ui) openAdvanced() {
 		u.advanced.win.RequestFocus()
 		return
 	}
-	a := &advancedUI{u: u, win: u.app.NewWindow("Дополнительно"),
+	a := &advancedUI{u: u, win: u.app.NewWindow("Настройки"),
 		own: slices.Clone(u.session.View().Preferences.OwnAddresses), live: map[string]EntryStatus{}}
 	u.advanced = a
 	a.win.SetOnClosed(func() { u.advanced = nil })
-	a.lan = widget.NewCheck("Локальная сеть", nil)
+	a.lan = newSwitch()
 	a.lan.SetChecked(u.allowLAN())
 	a.lan.OnChanged = func(bool) {
 		a.lanDirty = a.lan.Checked != u.allowLAN()
@@ -64,15 +66,17 @@ func (u *ui) openAdvanced() {
 	a.scroll = container.NewVScroll(a.list)
 	a.save = widget.NewButton("Сохранить изменения", a.saveSettings)
 	a.save.Importance = widget.HighImportance
-	a.unlink = widget.NewButton("Отвязать этот компьютер", u.deactivate)
-	a.unlink.Importance = widget.DangerImportance
-
+	a.unlink = widget.NewButton("Отвязать этот компьютер", a.confirmUnlink)
+	a.unlink.Importance = widget.LowImportance
+	base := windowStyle{Theme: u.app.Settings().Theme()}
+	unlink := container.NewThemeOverride(a.unlink, &settingsTheme{windowStyle: base, danger: true})
 	a.win.SetFixedSize(true)
-	a.win.SetContent(container.NewPadded(container.NewVBox(
-		a.lan, u.updateSetting(), widget.NewSeparator(), bold("Свои адреса"),
-		container.NewBorder(nil, nil, nil, a.addBtn, a.add), a.addErr, a.scroll,
-		a.save, widget.NewSeparator(), a.unlink, u.versionLabel(),
-	)))
+	rows := container.New(layout.NewCustomPaddedVBoxLayout(8),
+		container.NewBorder(nil, nil, nil, a.lan, settingText("Локальная сеть", "Принтер, роутер, устройства дома")),
+		u.updateSetting(), widget.NewSeparator(), settingText("Свои адреса", "Адреса, которые открываются и без VPN"),
+		container.NewBorder(nil, nil, nil, a.addBtn, a.add), a.addErr, a.scroll, a.save,
+		widget.NewSeparator(), container.NewVBox(unlink, u.versionLabel()))
+	a.win.SetContent(container.NewThemeOverride(container.New(layout.NewCustomPaddedLayout(8, 8, 12, 12), rows), &settingsTheme{windowStyle: base}))
 	a.rebuild()
 	a.win.CenterOnScreen()
 	a.win.Show()
@@ -402,4 +406,34 @@ func coreOperationError(err error, out string) string {
 		return "Системное окно запроса прав администратора недоступно"
 	}
 	return "Ядро не завершило операцию"
+}
+
+func (a *advancedUI) confirmUnlink() {
+	d := dialog.NewConfirm("Отвязать этот компьютер?", "Ключ освободится, защита на этом компьютере\nвыключится. Отвязать?", func(ok bool) {
+		if ok {
+			a.unlinkConfirmed()
+		}
+	}, a.win)
+	d.SetConfirmText("Отвязать")
+	d.SetDismissText("Отмена")
+	d.Show()
+}
+func (a *advancedUI) unlinkConfirmed() {
+	u := a.u
+	if u.busy || u.requesting || u.advanced != a || u.licenseStatus() == "" {
+		return
+	}
+	u.st = u.status()
+	if u.running() || u.st.unreadable {
+		u.runCoreThen("Выключаю…", func() {
+			if u.running() || u.st.unreadable {
+				u.coreError = "Не удалось подтвердить выключение защиты"
+				u.render()
+				return
+			}
+			u.deactivate()
+		}, "off")
+		return
+	}
+	u.deactivate()
 }

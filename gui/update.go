@@ -145,7 +145,7 @@ func (u *ui) updateSetting() fyne.CanvasObject {
 		blank.Hide()
 		return blank
 	}
-	c := widget.NewCheck("Обновлять автоматически", nil)
+	c := newSwitch()
 	c.SetChecked(!update.Exists(update.Flag(configDir(), "disabled")))
 	c.OnChanged = func(enabled bool) {
 		if err := update.SetFlag(configDir(), "disabled", !enabled); err != nil {
@@ -154,5 +154,5 @@ func (u *ui) updateSetting() fyne.CanvasObject {
 			u.versionLine.SetText(failedUpdate)
 		}
 	}
-	return c
+	return container.NewBorder(nil, nil, nil, c, settingText("Обновлять автоматически", "Новые версии ставятся сами, защита не прерывается"))
 }
