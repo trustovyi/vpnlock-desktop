@@ -5,7 +5,6 @@ import (
 	"crypto/ed25519"
 
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 
@@ -92,7 +91,7 @@ func (u *ui) showUpdate(s update.State, exe string) {
 			return
 		}
 		// Relaunch in the original user session. The service never starts a GUI as root.
-		if err := exec.Command(exe).Start(); err != nil {
+		if err := launchUpdatedGUI(exe); err != nil {
 			label.SetText(failedUpdate)
 			return
 		}
