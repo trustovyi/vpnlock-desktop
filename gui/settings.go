@@ -383,10 +383,15 @@ func (u *ui) runCoreThen(message string, done func(), args ...string) {
 		fyne.Do(func() {
 			u.busy = false
 			u.st = u.status()
-			if err != nil && !(args[0] == "set" && isCancel(err, out)) {
+			if err != nil && !((args[0] == "set" || args[0] == "setup-updates") && isCancel(err, out)) {
 				u.coreError = coreOperationError(err, out)
 			}
 			u.render()
+			if err == nil && (args[0] == "on" || args[0] == "set" || args[0] == "setup-updates") {
+				if u.relaunchMigratedWindows() {
+					return
+				}
+			}
 			if err == nil && done != nil {
 				done()
 			}

@@ -18,7 +18,7 @@ import (
 	"github.com/yourname/vpnlock/geoip"
 )
 
-const version = "0.8.9"
+const version = "0.9.0"
 
 func usage() {
 	fmt.Print(`vpnlock ` + version + ` — интернет только через VPN
@@ -56,7 +56,7 @@ func main() {
 	}
 	cmd, rest := args[0], args[1:]
 	switch cmd {
-	case "on", "off", "refresh", "set", "status":
+	case "on", "off", "refresh", "set", "status", "setup-updates":
 		statusCmd = true
 	}
 	defer func() {
@@ -91,7 +91,7 @@ func main() {
 			exitOn(turnOn(cfg))
 		}
 	case "setup-updates":
-		if !installedBundle() {
+		if !installedBundle() && !canMigrateBundle() {
 			exitOn(fmt.Errorf("install the app in the system applications directory first"))
 			return
 		}
@@ -275,9 +275,11 @@ func applyFlags(cmd string, rest []string) Config {
 // A refresh of an already active firewall keeps its original start.
 var appliedAt int64
 
+var applyBackendOn = backendOn
+
 func applyProtection(p Plan) error {
 	active := backendActive()
-	if err := backendOn(p); err != nil {
+	if err := applyBackendOn(p); err != nil {
 		return err
 	}
 	if !active {

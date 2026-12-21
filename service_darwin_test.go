@@ -34,8 +34,12 @@ func TestMacUpgrade(t *testing.T) {
 			if err := os.Rename(filepath.Join(d, "vpnlock.app"), target); err != nil {
 				t.Fatal(err)
 			}
+			oldVer := os.Getenv("VL_OLD_VERSION")
+			if oldVer == "" {
+				oldVer = "0.8.9"
+			}
 			core := filepath.Join(target, "Contents/MacOS/vpnlock")
-			if err := checkCore(core, "0.8.8"); err != nil {
+			if err := checkCore(core, oldVer); err != nil {
 				t.Fatal(err)
 			}
 			if opened {
@@ -51,14 +55,14 @@ func TestMacUpgrade(t *testing.T) {
 				}
 			}
 			stop := errors.New("cancel")
-			if err := replaceApp(target, file, "0.8.9", func() error { return stop }); !errors.Is(err, stop) {
+			if err := replaceApp(target, file, version, func() error { return stop }); !errors.Is(err, stop) {
 				t.Fatalf("expected stop, got %v", err)
 			}
-			if err := checkCore(core, "0.8.8"); err != nil {
+			if err := checkCore(core, oldVer); err != nil {
 				t.Fatal(err)
 			}
-			runFixtureUpdate(t, target, file)
-			if err := checkCore(core, "0.8.9"); err != nil {
+			runFixtureUpdate(t, target, file, oldVer)
+			if err := checkCore(core, version); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -67,7 +71,7 @@ func TestMacUpgrade(t *testing.T) {
 
 // Exercise the complete installer with independent disposable signing keys.
 // Neither a test manifest nor a test package is authorized for production.
-func runFixtureUpdate(t *testing.T, target, file string) {
+func runFixtureUpdate(t *testing.T, target, file, oldVer string) {
 	t.Helper()
 	pub, release, _ := ed25519.GenerateKey(nil)
 	license, server, _ := ed25519.GenerateKey(nil)
@@ -75,7 +79,7 @@ func runFixtureUpdate(t *testing.T, target, file string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := []byte(fmt.Sprintf(`{"version":"0.8.9","files":{"vpnlock-macos.dmg":"%x"}}`, sha256.Sum256(data)))
+	raw := []byte(fmt.Sprintf(`{"version":%q,"files":{"vpnlock-macos.dmg":"%x"}}`, version, sha256.Sum256(data)))
 	sig := ed25519.Sign(release, append([]byte(update.Domain), raw...))
 	digest := fmt.Sprintf("%x", sha256.Sum256(raw))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +88,7 @@ func runFixtureUpdate(t *testing.T, target, file string) {
 			w.Write(raw)
 		case "/latest/download/manifest.json.sig":
 			w.Write(sig)
-		case "/download/v0.8.9/vpnlock-macos.dmg":
+		case "/download/v" + version + "/vpnlock-macos.dmg":
 			w.Write(data)
 		case "/lock/v1/status":
 			var q map[string]string
@@ -96,10 +100,10 @@ func runFixtureUpdate(t *testing.T, target, file string) {
 		}
 	}))
 	defer srv.Close()
-	job := update.Job{Base: srv.URL, Current: "0.8.8", Key: pub, Temp: t.TempDir(), Name: "vpnlock-macos.dmg",
+	job := update.Job{Base: srv.URL, Current: oldVer, Key: pub, Temp: t.TempDir(), Name: "vpnlock-macos.dmg",
 		Authorize: func(v, h string) error { return update.Confirm(srv.URL, license, v, h) },
 		Install:   func(path, v string, commit func() error) error { return replaceApp(target, path, v, commit) }}
-	if state := job.Run(func() bool { return true }, false); state.Installed != "0.8.9" || state.Failed {
+	if state := job.Run(func() bool { return true }, false); state.Installed != version || state.Failed {
 		t.Fatalf("upgrade failed: %+v", state)
 	}
 }
