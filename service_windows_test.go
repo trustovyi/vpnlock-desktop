@@ -1,8 +1,10 @@
 package main
 
 import (
+	"archive/zip"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -150,15 +152,52 @@ func TestWindowsDownloadsEnableFlow(t *testing.T) {
 	if err := os.MkdirAll(downloads, 0755); err != nil {
 		t.Fatal(err)
 	}
-	if err := ps(fmt.Sprintf(`Expand-Archive -Path '%s' -DestinationPath '%s' -Force`,
-		strings.ReplaceAll(pkg, "'", "''"), strings.ReplaceAll(downloads, "'", "''"))); err != nil {
-		t.Fatal(err)
+	zr, err := zip.OpenReader(pkg)
+	if err != nil {
+		t.Fatalf("open zip %s: %v", pkg, err)
 	}
+	for _, f := range zr.File {
+		dst := filepath.Join(downloads, filepath.FromSlash(f.Name))
+		if f.FileInfo().IsDir() {
+			if err := os.MkdirAll(dst, 0755); err != nil {
+				zr.Close()
+				t.Fatal(err)
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(dst), 0755); err != nil {
+			zr.Close()
+			t.Fatal(err)
+		}
+		rc, err := f.Open()
+		if err != nil {
+			zr.Close()
+			t.Fatal(err)
+		}
+		outFile, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0755)
+		if err != nil {
+			rc.Close()
+			zr.Close()
+			t.Fatal(err)
+		}
+		_, err = io.Copy(outFile, rc)
+		rc.Close()
+		closeErr := outFile.Close()
+		if err != nil {
+			zr.Close()
+			t.Fatal(err)
+		}
+		if closeErr != nil {
+			zr.Close()
+			t.Fatal(closeErr)
+		}
+	}
+	zr.Close()
 	srcDir := filepath.Join(downloads, "vpnlock")
 	srcCore := filepath.Join(srcDir, "vpnlock.exe")
 	srcGui := filepath.Join(srcDir, "vpnlock-app.exe")
-	if err := checkCore(srcCore, version); err != nil {
-		t.Fatal(err)
+	if out, err := exec.Command(srcCore, "--version").CombinedOutput(); err != nil || strings.TrimSpace(string(out)) != version {
+		t.Fatalf("srcCore %s --version: err=%v out=%q want=%q", srcCore, err, strings.TrimSpace(string(out)), version)
 	}
 
 	// Azure runners expose an SR-IOV VF as Physical without a TCP/IP interface,
