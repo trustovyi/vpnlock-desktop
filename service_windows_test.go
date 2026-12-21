@@ -6,6 +6,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -30,7 +32,7 @@ func TestWindowsUpgrade(t *testing.T) {
 			}
 		}
 		core := filepath.Join(dir, "vpnlock.exe")
-		if err := checkCore(core, "0.8.6"); err != nil {
+		if err := checkCore(core, "0.8.8"); err != nil {
 			t.Fatal(err)
 		}
 		if opened {
@@ -52,20 +54,42 @@ func TestWindowsUpgrade(t *testing.T) {
 			}
 		}
 		stop := errors.New("stop")
-		if err := replaceWindows(dir, newFile, "0.8.7", func() error { return stop }); !errors.Is(err, stop) {
+		if err := replaceWindows(dir, newFile, "0.8.9", func() error { return stop }); !errors.Is(err, stop) {
 			t.Fatal(err)
 		}
-		if err := checkCore(core, "0.8.6"); err != nil {
+		if err := checkCore(core, "0.8.8"); err != nil {
 			t.Fatal(err)
 		}
-		if err := replaceWindows(dir, newFile, "0.8.7", func() error { return nil }); err != nil {
+		if err := replaceWindows(dir, newFile, "0.8.9", func() error { return nil }); err != nil {
 			t.Fatal(err)
 		}
 		if !backendActive() {
 			t.Fatal("VPNLock test rule missing after upgrade")
 		}
-		if err := checkCore(core, "0.8.7"); err != nil {
+		if err := checkCore(core, "0.8.9"); err != nil {
 			t.Fatal(err)
+		}
+	}
+}
+
+func TestCleanTaskRegistration(t *testing.T) {
+	if os.Getenv("VL_PACKAGE") == "" || os.Getenv("GITHUB_ACTIONS") != "true" {
+		t.Skip("isolated Windows runner only")
+	}
+	name := "VPNLock-CI-" + strconv.Itoa(os.Getpid())
+	exe := filepath.Join(t.TempDir(), "vpnlock.exe")
+	if err := createRefreshTask(name, exe, "scheduled", "1"); err != nil {
+		t.Fatal(err)
+	}
+	defer exec.Command("schtasks", "/Delete", "/TN", name, "/F").Run()
+	raw, err := exec.Command("schtasks", "/Query", "/TN", name, "/XML").Output()
+	if err != nil {
+		t.Fatal(err)
+	}
+	xml := strings.ReplaceAll(string(raw), "\x00", "")
+	for _, expected := range []string{"scheduled", "PT1M", "S-1-5-18", exe} {
+		if !strings.Contains(xml, expected) {
+			t.Fatalf("missing %s", expected)
 		}
 	}
 }

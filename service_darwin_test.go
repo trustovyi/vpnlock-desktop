@@ -35,7 +35,7 @@ func TestMacUpgrade(t *testing.T) {
 				t.Fatal(err)
 			}
 			core := filepath.Join(target, "Contents/MacOS/vpnlock")
-			if err := checkCore(core, "0.8.6"); err != nil {
+			if err := checkCore(core, "0.8.8"); err != nil {
 				t.Fatal(err)
 			}
 			if opened {
@@ -51,14 +51,14 @@ func TestMacUpgrade(t *testing.T) {
 				}
 			}
 			stop := errors.New("cancel")
-			if err := replaceApp(target, file, "0.8.7", func() error { return stop }); !errors.Is(err, stop) {
+			if err := replaceApp(target, file, "0.8.9", func() error { return stop }); !errors.Is(err, stop) {
 				t.Fatalf("expected stop, got %v", err)
 			}
-			if err := checkCore(core, "0.8.6"); err != nil {
+			if err := checkCore(core, "0.8.8"); err != nil {
 				t.Fatal(err)
 			}
 			runFixtureUpdate(t, target, file)
-			if err := checkCore(core, "0.8.7"); err != nil {
+			if err := checkCore(core, "0.8.9"); err != nil {
 				t.Fatal(err)
 			}
 		})
@@ -75,7 +75,7 @@ func runFixtureUpdate(t *testing.T, target, file string) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	raw := []byte(fmt.Sprintf(`{"version":"0.8.7","files":{"vpnlock-macos.dmg":"%x"}}`, sha256.Sum256(data)))
+	raw := []byte(fmt.Sprintf(`{"version":"0.8.9","files":{"vpnlock-macos.dmg":"%x"}}`, sha256.Sum256(data)))
 	sig := ed25519.Sign(release, append([]byte(update.Domain), raw...))
 	digest := fmt.Sprintf("%x", sha256.Sum256(raw))
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -84,7 +84,7 @@ func runFixtureUpdate(t *testing.T, target, file string) {
 			w.Write(raw)
 		case "/latest/download/manifest.json.sig":
 			w.Write(sig)
-		case "/download/v0.8.7/vpnlock-macos.dmg":
+		case "/download/v0.8.9/vpnlock-macos.dmg":
 			w.Write(data)
 		case "/lock/v1/status":
 			var q map[string]string
@@ -96,10 +96,10 @@ func runFixtureUpdate(t *testing.T, target, file string) {
 		}
 	}))
 	defer srv.Close()
-	job := update.Job{Base: srv.URL, Current: "0.8.6", Key: pub, Temp: t.TempDir(), Name: "vpnlock-macos.dmg",
+	job := update.Job{Base: srv.URL, Current: "0.8.8", Key: pub, Temp: t.TempDir(), Name: "vpnlock-macos.dmg",
 		Authorize: func(v, h string) error { return update.Confirm(srv.URL, license, v, h) },
 		Install:   func(path, v string, commit func() error) error { return replaceApp(target, path, v, commit) }}
-	if state := job.Run(func() bool { return true }, false); state.Installed != "0.8.7" || state.Failed {
+	if state := job.Run(func() bool { return true }, false); state.Installed != "0.8.9" || state.Failed {
 		t.Fatalf("upgrade failed: %+v", state)
 	}
 }

@@ -305,6 +305,7 @@ func main() {
 		go u.checkUpdate()
 	} else {
 		exe, _ := os.Executable()
+		go retireLegacyParent(exe, u.session.Device().AppVersion)
 		go u.watchUpdates(stop, exe)
 	}
 	defer close(stop)

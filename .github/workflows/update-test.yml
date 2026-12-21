@@ -1,7 +1,7 @@
 name: Windows update
 on:
   push:
-    branches: [codex/service-updates]
+    branches: [codex/service-updates, codex/settings-089]
   pull_request:
 permissions:
   contents: read
@@ -27,8 +27,8 @@ jobs:
           go build -o new/vpnlock/vpnlock.exe .
           (cd gui && go build -o ../new/vpnlock/vpnlock-app.exe .)
           (cd new && 7z a ../next.zip vpnlock >/dev/null)
-          curl -fsSL --retry 2 https://github.com/trustovyi/vpnlock-desktop/releases/download/v0.8.6/vpnlock-windows-amd64.zip -o previous.zip
-          echo 'e0b4640119c68a512a85761f79a1b157c3de7cf3d460f898768f599f6fe89ed2  previous.zip' | sha256sum -c
+          curl -fsSL --retry 2 https://github.com/trustovyi/vpnlock-desktop/releases/download/v0.8.8/vpnlock-windows-amd64.zip -o previous.zip
+          echo '716e2471912b759fb0a6822c04531b266c12301099b05eb06e9b2c2da40cbb9e  previous.zip' | sha256sum -c
           7z x previous.zip -oold >/dev/null
       - name: Check open and closed GUI with a scoped firewall rule
         shell: pwsh
@@ -42,3 +42,31 @@ jobs:
             if ($LASTEXITCODE) { throw 'upgrade failed' }
             if ((Get-NetFirewallRule -Name $rule.Name).Enabled -ne 'True') { throw 'firewall rule lost' }
           } finally { Remove-NetFirewallRule -Name $rule.Name }
+  screenshots:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          repository: trustovyi/vpnlock-desktop
+          ref: v0.8.8
+          path: previous-source
+          persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache-dependency-path: gui/go.sum
+      - shell: bash
+        run: |
+          set -eu
+          cp gui/settings_capture_test.go previous-source/gui/
+          export FYNE_THEME=dark
+          root=$(pwd -W)
+          (cd previous-source/gui && SETTINGS_PNG="$root/windows-before.png" SETTINGS_VERSION=0.8.8 go test -run '^TestSettingsCapture$' -count=1 .)
+          (cd gui && SETTINGS_PNG="$root/windows-after.png" SETTINGS_VERSION=0.8.9 go test -run '^TestSettingsCapture$' -count=1 .)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: settings-windows
+          path: windows-*.png

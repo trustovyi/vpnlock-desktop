@@ -24,7 +24,10 @@ func installScheduler() error {
 	if err != nil {
 		return err
 	}
-	out, err := exec.Command("schtasks", "/Create", "/F", "/TN", taskName,
+	return createRefreshTask(taskName, exe, action, interval)
+}
+func createRefreshTask(name, exe, action, interval string) error {
+	out, err := exec.Command("schtasks", "/Create", "/F", "/TN", name,
 		"/TR", fmt.Sprintf(`"%s" %s`, exe, action),
 		"/SC", "MINUTE", "/MO", interval, "/RU", "SYSTEM", "/RL", "HIGHEST").CombinedOutput()
 	if err != nil {

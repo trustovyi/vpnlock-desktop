@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export PATH="$HOME/sdk/go/bin:$PATH"
-export VL_OLD="${1:-/tmp/vl086-release/vpnlock-macos.zip}"
+export VL_OLD="${1:-/tmp/vl088-release/vpnlock-macos.zip}"
 export VL_PACKAGE="$PWD/dist/vpnlock-macos.dmg"
 test -f "$VL_OLD" && test -f "$VL_PACKAGE" || exit 1
 snapshot(){
@@ -17,4 +17,4 @@ for state in closed open; do
  go test -count=1 -run "^TestMacUpgrade$/^$state$" .
  test "$initial" = "$(snapshot)" || { echo 'PF changed';exit 1; }
 done
-echo 'PASS: 0.8.6 to test build, closed and open, PF active and unchanged'
+echo 'PASS: 0.8.8 to test build, closed and open, PF active and unchanged'
