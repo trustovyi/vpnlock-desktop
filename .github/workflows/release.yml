@@ -36,6 +36,9 @@ jobs:
         run: |
           source scripts/license-flags.sh
           mkdir -p dist
+          VER=$(go run . --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          go install github.com/tc-hib/go-winres@v0.3.3
+          "$(go env GOPATH)/bin/go-winres" make --arch amd64,arm64 --product-version "$VER" --file-version "$VER.0"
           for t in linux/amd64 linux/arm64 darwin/amd64 darwin/arm64 windows/amd64 windows/arm64; do
             os=${t%/*}; arch=${t#*/}; ext=""; [ "$os" = windows ] && ext=.exe
             CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w $core_flags" -o dist/vpnlock-$os-$arch$ext .
@@ -124,10 +127,12 @@ jobs:
           source scripts/license-flags.sh
           set -e
           mkdir -p build/vpnlock dist
+          VER=$(go run . --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          go install github.com/tc-hib/go-winres@v0.3.3
+          "$(go env GOPATH)/bin/go-winres" make --arch ${{ matrix.arch }} --product-version "$VER" --file-version "$VER.0"
           GOOS=windows GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build -trimpath -ldflags="-s -w $core_flags" -o build/vpnlock/vpnlock.exe .
-          go install github.com/akavel/rsrc@latest
           cd gui
-          "$(go env GOPATH)/bin/rsrc" -arch ${{ matrix.arch }} -ico icon.ico -o rsrc_windows_${{ matrix.arch }}.syso
+          "$(go env GOPATH)/bin/go-winres" make --arch ${{ matrix.arch }} --product-version "$VER" --file-version "$VER.0"
           go mod tidy
           if [[ '${{ matrix.arch }}' == arm64 ]]; then
             curl -fsSL --retry 3 https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz -o /tmp/llvm.tar.xz

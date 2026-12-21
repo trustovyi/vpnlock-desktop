@@ -86,7 +86,7 @@ func TestWindowsMigrateBundle(t *testing.T) {
 		t.Skip("requires extracted new Windows bundle")
 	}
 	dstDir := filepath.Join(t.TempDir(), "ProgramFiles", "vpnlock")
-	lnkPath := filepath.Join(t.TempDir(), "StartMenu", "vpnlock.lnk")
+	lnkPath := filepath.Join(t.TempDir(), "StartMenu", "System Kill Switch.lnk")
 
 	if err := migrateWindowsBundle(srcDir, dstDir, version, lnkPath); err != nil {
 		t.Fatal(err)
@@ -107,7 +107,7 @@ func TestWindowsMigrateBundle(t *testing.T) {
 		t.Fatalf("read shortcut: %v %s", err, out)
 	}
 	parts := strings.Split(strings.TrimSpace(string(out)), "|")
-	if len(parts) != 3 || parts[2] != "vpnlock" {
+	if len(parts) != 3 || parts[2] != "System Kill Switch" {
 		t.Fatalf("unexpected shortcut output: %q", strings.TrimSpace(string(out)))
 	}
 	wantTarget, _ := filepath.EvalSymlinks(filepath.Join(dstDir, "vpnlock-app.exe"))

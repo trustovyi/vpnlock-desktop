@@ -4,5 +4,6 @@ dist/
 *.app/
 *.exe
 *.zip
+*.syso
 *.log
 *-backup*

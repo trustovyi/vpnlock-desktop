@@ -23,7 +23,7 @@ func TestVersionClipboard(t *testing.T) {
 	u := ui{session: s, app: a}
 	l := u.versionLabel().(*supportLabel)
 	test.Tap(l)
-	if l.Text != "vpnlock 0.8.4" || a.Clipboard().Content() != "vpnlock 0.8.4\nID компьютера: fixture" {
+	if l.Text != "System Kill Switch 0.8.4" || a.Clipboard().Content() != "System Kill Switch 0.8.4\nID компьютера: fixture" {
 		t.Fatal("support clipboard mismatch")
 	}
 }

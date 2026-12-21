@@ -224,7 +224,7 @@ func (u *ui) setupTray() {
 	u.trayState.Disabled = true
 	u.trayTog = fyne.NewMenuItem("", u.onToggle)
 	open := fyne.NewMenuItem("Открыть окно", func() { u.win.Show(); u.win.RequestFocus() })
-	u.trayMenu = fyne.NewMenu("vpnlock", u.trayState, fyne.NewMenuItemSeparator(), u.trayTog, open)
+	u.trayMenu = fyne.NewMenu("System Kill Switch", u.trayState, fyne.NewMenuItemSeparator(), u.trayTog, open)
 	desk.SetSystemTrayMenu(u.trayMenu) // пункт «Выход» Fyne добавляет сам
 	desk.SetSystemTrayIcon(trayOff)
 }
@@ -297,7 +297,8 @@ func main() {
 	}
 	// До окна Fyne, как LetsMove: системный вопрос о переносе в «Программы».
 	_, _ = offerMove()
-	a := app.NewWithID("io.github.vpnlock")
+	app.SetMetadata(fyne.AppMetadata{ID: "io.github.vpnlock", Name: "System Kill Switch", Icon: appIcon})
+	a := app.New()
 	u := newUI(a, license.ConfiguredClient(device()), license.UserStore(), readStatus, runElevated)
 	u.setupTray()
 	stop := make(chan struct{})
@@ -352,7 +353,7 @@ func newUI(a fyne.App, client license.Client, store license.Store, status func()
 	st := status()
 	// Старые сборки хранили свой список пользователя в ядре.
 	session, err := license.NewSession(client, store, st.Servers)
-	u := &ui{app: a, win: a.NewWindow("vpnlock"), session: session, status: status, core: core, st: st}
+	u := &ui{app: a, win: a.NewWindow("System Kill Switch"), session: session, status: status, core: core, st: st}
 	if err != nil {
 		u.licenseError = err.Error()
 	}
@@ -522,7 +523,7 @@ func (u *ui) render() {
 		u.headerLayout.Layout = layout.NewCustomPaddedLayout(4, 7, 0, 0)
 	}
 	if !licensed {
-		u.title.SetText("vpnlock для N VPN")
+		u.title.SetText("System Kill Switch")
 	}
 
 	manage := license.HTTPSURL(account.ManageURL)
