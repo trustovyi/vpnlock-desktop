@@ -40,7 +40,7 @@ func elevationHint(err error, text string) string {
 	}
 	low := strings.ToLower(text)
 	if strings.Contains(low, "authentication agent") {
-		return "Не открылось окно ввода пароля: в системе не запущен агент polkit. Запустите vpnlock из обычной графической сессии или выполните: sudo /opt/vpnlock/vpnlock on"
+		return "Не открылось окно ввода пароля: в системе не запущен агент polkit. Запустите System Kill Switch из обычной графической сессии или выполните: sudo /opt/vpnlock/vpnlock on"
 	}
 	return "Права администратора не получены — ввод пароля отменён или пароль неверный."
 }

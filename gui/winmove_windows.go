@@ -145,8 +145,8 @@ func (u *ui) startWindowsMigrationFlows() {
 					return
 				}
 				d := dialog.NewConfirm(
-					"Перенести vpnlock в Program Files?",
-					"Автообновление работает из папки Program Files.\nПеренести vpnlock и добавить ярлык в «Пуск»?\nПравила брандмауэра не изменятся, защита не прервётся.",
+					"Перенести System Kill Switch в Program Files?",
+					"Автообновление работает из папки Program Files.\nПеренести System Kill Switch и добавить ярлык в «Пуск»?\nПравила брандмауэра не изменятся, защита не прервётся.",
 					func(ok bool) {
 						if ok {
 							u.runCore("Переношу в Program Files…", "setup-updates")
@@ -164,10 +164,10 @@ func (u *ui) startWindowsMigrationFlows() {
 
 func (u *ui) showOldDirCleanupDialog(plan cleanupPlan) {
 	title := "Удалить старую папку?"
-	body := "vpnlock перенесён в Program Files и добавлен в «Пуск».\nУдалить старую папку?\n\n" + plan.Dir
+	body := "System Kill Switch перенесён в Program Files и добавлен в «Пуск».\nУдалить старую папку?\n\n" + plan.Dir
 	if !plan.RemoveDir {
 		title = "Удалить старые файлы?"
-		body = "vpnlock перенесён в Program Files и добавлен в «Пуск».\nУдалить старые файлы vpnlock из папки?\n\n" + plan.Dir
+		body = "System Kill Switch перенесён в Program Files и добавлен в «Пуск».\nУдалить старые файлы из папки?\n\n" + plan.Dir
 	}
 	d := dialog.NewConfirm(title, body, func(ok bool) {
 		if !ok {

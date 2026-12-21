@@ -44,7 +44,7 @@ func (u *ui) openAdvanced() {
 		u.advanced.win.RequestFocus()
 		return
 	}
-	a := &advancedUI{u: u, win: u.app.NewWindow("Настройки"),
+	a := &advancedUI{u: u, win: u.app.NewWindow("Настройки — System Kill Switch"),
 		own: slices.Clone(u.session.View().Preferences.OwnAddresses), live: map[string]EntryStatus{}}
 	u.advanced = a
 	a.win.SetOnClosed(func() { u.advanced = nil })
@@ -414,7 +414,7 @@ func coreOperationError(err error, out string) string {
 }
 
 func (a *advancedUI) confirmUnlink() {
-	d := dialog.NewConfirm("Отвязать этот компьютер?", "Ключ освободится, защита на этом компьютере\nвыключится. Отвязать?", func(ok bool) {
+	d := dialog.NewConfirm("Отвязать этот компьютер?", "Ключ освободится, защита System Kill Switch на этом компьютере\nвыключится. Отвязать?", func(ok bool) {
 		if ok {
 			a.unlinkConfirmed()
 		}

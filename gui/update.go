@@ -104,7 +104,7 @@ func (u *ui) showUpdate(s update.State, exe string) {
 		u.noticeUntil = time.Now().Add(8 * time.Second)
 	}
 	if time.Now().Before(u.noticeUntil) {
-		label.SetText("vpnlock обновлён до " + current)
+		label.SetText("System Kill Switch обновлён до " + current)
 		return
 	}
 	if s.Checked == 0 {

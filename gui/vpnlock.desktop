@@ -1,6 +1,6 @@
 [Desktop Entry]
 Type=Application
-Name=vpnlock
+Name=System Kill Switch
 Comment=Интернет только через VPN
 Exec=/opt/vpnlock/vpnlock-app
 Icon=/opt/vpnlock/Icon.png

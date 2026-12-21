@@ -132,7 +132,7 @@ func moveAndRelaunch() error {
 			return fmt.Errorf("%v: %s", err, strings.TrimSpace(string(out)))
 		}
 	} else {
-		out, err := runElevatedPrompt("vpnlock переносит себя в папку «Программы».", "/bin/sh", "-c", moveScript, "sh", bundle, dst)
+		out, err := runElevatedPrompt("System Kill Switch переносит себя в папку «Программы».", "/bin/sh", "-c", moveScript, "sh", bundle, dst)
 		if err != nil {
 			if isCancel(err, out) {
 				return errMoveCancelled

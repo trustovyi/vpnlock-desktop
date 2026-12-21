@@ -25,8 +25,8 @@ func TestServiceUpdateLine(t *testing.T) {
 	}{
 		{update.State{Checked: 1, Available: "0.8.8"}, "Доступна версия 0.8.8 · Обновить"},
 		{update.State{Checked: 2, Failed: true}, failedUpdate + " · Обновить"},
-		{update.State{Checked: 3, Installed: "0.8.7"}, "vpnlock обновлён до 0.8.7"},
-		{update.State{Checked: 3, Installed: "0.8.7"}, "vpnlock 0.8.7"},
+		{update.State{Checked: 3, Installed: "0.8.7"}, "System Kill Switch обновлён до 0.8.7"},
+		{update.State{Checked: 3, Installed: "0.8.7"}, "System Kill Switch 0.8.7"},
 	} {
 		u.showUpdate(example.state, "")
 		if u.versionLine.Text != example.want {

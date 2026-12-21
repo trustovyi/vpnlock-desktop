@@ -16,8 +16,8 @@ func graphicsReady() bool {
 	if probeGraphics() {
 		return true
 	}
-	msg, _ := syscall.UTF16PtrFromString("VPNLock не может открыть окно. Видеодрайвер не поддерживает нужную версию OpenGL. Обновите драйвер. В UTM используйте Mesa llvmpipe той же архитектуры рядом с vpnlock-app.exe. Не заменяйте файлы Windows. Состояние защиты не изменилось.")
-	title, _ := syscall.UTF16PtrFromString("VPNLock — графический драйвер")
+	msg, _ := syscall.UTF16PtrFromString("System Kill Switch не может открыть окно. Видеодрайвер не поддерживает нужную версию OpenGL. Обновите драйвер. В UTM используйте Mesa llvmpipe той же архитектуры рядом с vpnlock-app.exe. Не заменяйте файлы Windows. Состояние защиты не изменилось.")
+	title, _ := syscall.UTF16PtrFromString("System Kill Switch — графический драйвер")
 	syscall.NewLazyDLL("user32.dll").NewProc("MessageBoxW").Call(0, uintptr(unsafe.Pointer(msg)), uintptr(unsafe.Pointer(title)), 0x10010)
 	return false
 }
@@ -38,7 +38,7 @@ func probeGraphics() (ok bool) {
 	} else {
 		glfw.WindowHint(glfw.ContextVersionMinor, 1)
 	}
-	w, err := glfw.CreateWindow(16, 16, "VPNLock", nil, nil)
+	w, err := glfw.CreateWindow(16, 16, "System Kill Switch", nil, nil)
 	if err != nil {
 		return false
 	}

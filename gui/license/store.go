@@ -7,7 +7,7 @@ import (
 	"path/filepath"
 )
 
-var ErrStorage = errors.New("Не удалось сохранить настройки vpnlock")
+var ErrStorage = errors.New("Не удалось сохранить настройки System Kill Switch")
 
 type Preferences struct {
 	OwnAddresses []string `json:"own_addresses"`

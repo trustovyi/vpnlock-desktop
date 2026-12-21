@@ -41,8 +41,8 @@ cat > "$APP/Contents/Info.plist" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0"><dict>
-  <key>CFBundleName</key><string>vpnlock</string>
-  <key>CFBundleDisplayName</key><string>vpnlock</string>
+  <key>CFBundleName</key><string>System Kill Switch</string>
+  <key>CFBundleDisplayName</key><string>System Kill Switch</string>
   <key>CFBundleIdentifier</key><string>io.github.vpnlock</string>
   <key>CFBundleExecutable</key><string>vpnlock-app</string>
   <key>CFBundleIconFile</key><string>icon</string>

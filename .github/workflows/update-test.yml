@@ -1,7 +1,7 @@
 name: Windows and macOS update tests
 on:
   push:
-    branches: [main, feat/windows-program-files-090]
+    branches: [main, feat/windows-program-files-090, feat/rename-system-kill-switch]
   pull_request:
 permissions:
   contents: read
@@ -29,8 +29,12 @@ jobs:
         run: |
           set -eu
           mkdir -p build/vpnlock dist
+          VER=$(go run . --version | grep -oE '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+          go install github.com/tc-hib/go-winres@v0.3.3
+          "$(go env GOPATH)/bin/go-winres" make --arch ${{ matrix.arch }} --product-version "$VER" --file-version "$VER.0"
           GOOS=windows GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o build/vpnlock/vpnlock.exe .
           cd gui
+          "$(go env GOPATH)/bin/go-winres" make --arch ${{ matrix.arch }} --product-version "$VER" --file-version "$VER.0"
           if [[ '${{ matrix.arch }}' == arm64 ]]; then
             curl -fsSL --retry 3 https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz -o /tmp/llvm.tar.xz
             echo "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  /tmp/llvm.tar.xz" | sha256sum -c -
@@ -93,7 +97,7 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $progDir = Join-Path $env:ProgramFiles 'vpnlock'
-          $lnkPath = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\vpnlock.lnk'
+          $lnkPath = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\System Kill Switch.lnk'
           $dataDir = Join-Path $env:ProgramData 'vpnlock'
           $legacyExe = Join-Path $dataDir 'vpnlock.exe'
           $oldDir = Join-Path $env:USERPROFILE 'Downloads\vpnlock-ci-089'
@@ -134,6 +138,13 @@ jobs:
             if (-not (Test-Path $lnkPath)) { throw 'Start Menu shortcut missing after upgrade migration' }
             $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($lnkPath)
             if ($shortcut.TargetPath -ne $dstGui) { throw "unexpected shortcut target: $($shortcut.TargetPath)" }
+            if ($shortcut.Description -ne 'System Kill Switch') { throw "unexpected shortcut description: $($shortcut.Description)" }
+            foreach ($bin in @($dstCore, $dstGui)) {
+              $vi = (Get-Item $bin).VersionInfo
+              if ($vi.FileDescription -ne 'System Kill Switch' -or $vi.ProductName -ne 'System Kill Switch') {
+                throw "unexpected VersionInfo for ${bin}: $($vi.FileDescription) / $($vi.ProductName)"
+              }
+            }
 
             $xml = (schtasks /Query /TN "VPNLock Refresh" /XML) -join "`n"
             foreach ($expected in @($dstCore, 'scheduled', 'PT1M', 'S-1-5-18')) {
@@ -198,6 +209,10 @@ jobs:
         run: |
           set -euo pipefail
           DMG_LAYOUT=0 bash scripts/build-macos.sh 0.9.0
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' build/vpnlock.app/Contents/Info.plist)" = "System Kill Switch"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' build/vpnlock.app/Contents/Info.plist)" = "System Kill Switch"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' build/vpnlock.app/Contents/Info.plist)" = "io.github.vpnlock"
+          test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' build/vpnlock.app/Contents/Info.plist)" = "vpnlock-app"
           curl -fsSL --retry 2 https://github.com/trustovyi/vpnlock-desktop/releases/download/v0.8.9/vpnlock-macos.zip -o previous-macos.zip
           echo '7441c659ea51ea002a60726257738ce4f4506c0331bc350c1bfe7c2154feba7d  previous-macos.zip' | shasum -a 256 -c -
           VL_OLD="$PWD/previous-macos.zip" VL_OLD_VERSION=0.8.9 VL_PACKAGE="$PWD/dist/vpnlock-macos.dmg" go test -v -count=1 -run '^TestMacUpgrade$' .

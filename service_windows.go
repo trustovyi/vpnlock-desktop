@@ -28,7 +28,7 @@ func startMenuShortcutPath() string {
 	if err != nil || !filepath.IsAbs(base) {
 		return ""
 	}
-	return filepath.Join(base, "vpnlock.lnk")
+	return filepath.Join(base, "System Kill Switch.lnk")
 }
 
 var currentExePath = func() string {
@@ -89,10 +89,18 @@ $s = $ws.CreateShortcut(%s)
 $s.TargetPath = %s
 $s.WorkingDirectory = %s
 $s.IconLocation = %s
-$s.Description = 'vpnlock'
+$s.Description = 'System Kill Switch'
 $s.Save()
 `, q(lnkPath), q(targetExe), q(filepath.Dir(targetExe)), q(targetExe+",0"))
-	return ps(script)
+	if err := ps(script); err != nil {
+		return err
+	}
+	// Clean up legacy shortcut name if migrating from an older build.
+	legacy := filepath.Join(filepath.Dir(lnkPath), "vpnlock.lnk")
+	if !sameWinPath(legacy, lnkPath) {
+		_ = os.Remove(legacy)
+	}
+	return nil
 }
 
 func installPackage(file, v string, commit func() error) error {

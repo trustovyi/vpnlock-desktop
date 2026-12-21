@@ -15,7 +15,7 @@ func (l *supportLabel) Tapped(*fyne.PointEvent) { l.copyInfo() }
 
 func (u *ui) versionLabel() fyne.CanvasObject {
 	dev := u.session.Device()
-	caption := "vpnlock " + dev.AppVersion
+	caption := "System Kill Switch " + dev.AppVersion
 	l := &supportLabel{}
 	l.Text = caption
 	l.Alignment = fyne.TextAlignCenter
