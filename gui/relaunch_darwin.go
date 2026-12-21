@@ -22,7 +22,7 @@ func launchUpdatedGUI(exe string) error {
 func retireLegacyParent(exe, current string) {
 	const path = "/Applications/vpnlock.app/Contents/MacOS/vpnlock-app"
 	parent := os.Getppid()
-	if parent <= 1 || current != "0.8.9" || exe != path {
+	if parent <= 1 || !update.Newer(current, "0.8.8") || exe != path {
 		return
 	}
 	time.Sleep(8 * time.Second)

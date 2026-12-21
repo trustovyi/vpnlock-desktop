@@ -342,6 +342,7 @@ func main() {
 			}
 		}
 	}()
+	u.startWindowsMigrationFlows()
 	u.win.ShowAndRun()
 }
 

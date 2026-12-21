@@ -10,8 +10,10 @@ import (
 
 const macApp = "/Applications/vpnlock.app"
 
-func installedBundle() bool { p, _ := os.Executable(); return p == macApp+"/Contents/MacOS/vpnlock" }
-func stagingRoot() string   { return "/Applications" }
+func installedBundle() bool  { p, _ := os.Executable(); return p == macApp+"/Contents/MacOS/vpnlock" }
+func canMigrateBundle() bool { return false }
+func ensureBundleShortcut()  {}
+func stagingRoot() string    { return "/Applications" }
 func prepareControls(path string) error {
 	err := os.Mkdir(path, 0700)
 	if os.IsExist(err) {

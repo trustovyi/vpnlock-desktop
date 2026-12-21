@@ -70,6 +70,7 @@ func scheduled() error {
 	if !installedBundle() {
 		return refreshErr
 	}
+	ensureBundleShortcut()
 	controls := filepath.Join(dir, "update-controls")
 	if err = prepareControls(controls); err != nil {
 		return err

@@ -1,14 +1,20 @@
-name: Windows update
+name: Windows and macOS update tests
 on:
   push:
-    branches: [codex/service-updates, codex/address-caption-089]
+    branches: [main, feat/windows-program-files-090]
   pull_request:
 permissions:
   contents: read
 jobs:
-  upgrade:
-    runs-on: windows-latest
-    timeout-minutes: 18
+  build-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: amd64 }
+          - { runner: ubuntu-22.04, arch: arm64 }
+    runs-on: ${{ matrix.runner }}
+    defaults: { run: { shell: bash } }
     steps:
       - uses: actions/checkout@v4
         with:
@@ -19,54 +25,229 @@ jobs:
           cache-dependency-path: |
             go.sum
             gui/go.sum
-      - name: Build test package
-        shell: bash
+      - name: Build Windows ZIP (${{ matrix.arch }})
         run: |
           set -eu
-          mkdir -p new/vpnlock
-          go build -o new/vpnlock/vpnlock.exe .
-          (cd gui && go build -o ../new/vpnlock/vpnlock-app.exe .)
-          (cd new && 7z a ../next.zip vpnlock >/dev/null)
-          curl -fsSL --retry 2 https://github.com/trustovyi/vpnlock-desktop/releases/download/v0.8.8/vpnlock-windows-amd64.zip -o previous.zip
-          echo '716e2471912b759fb0a6822c04531b266c12301099b05eb06e9b2c2da40cbb9e  previous.zip' | sha256sum -c
-          7z x previous.zip -oold >/dev/null
-      - name: Check open and closed GUI with a scoped firewall rule
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = "Stop"
-          $env:VL_OLD = (Resolve-Path old/vpnlock).Path
-          $env:VL_PACKAGE = (Resolve-Path next.zip).Path
-          $rule = New-NetFirewallRule -DisplayName "VPNLock test" -Group "VPNLock" -Direction Outbound -Action Block -RemoteAddress 192.0.2.1
-          try {
-            go test -v ./internal/update .
-            if ($LASTEXITCODE) { throw 'upgrade failed' }
-            if ((Get-NetFirewallRule -Name $rule.Name).Enabled -ne 'True') { throw 'firewall rule lost' }
-          } finally { Remove-NetFirewallRule -Name $rule.Name }
-  screenshots:
-    runs-on: windows-latest
+          mkdir -p build/vpnlock dist
+          GOOS=windows GOARCH=${{ matrix.arch }} CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o build/vpnlock/vpnlock.exe .
+          cd gui
+          if [[ '${{ matrix.arch }}' == arm64 ]]; then
+            curl -fsSL --retry 3 https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz -o /tmp/llvm.tar.xz
+            echo "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be  /tmp/llvm.tar.xz" | sha256sum -c -
+            tar -C /tmp -xf /tmp/llvm.tar.xz
+            export PATH="/tmp/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64/bin:$PATH"
+            export GOOS=windows GOARCH=arm64 CC=aarch64-w64-mingw32-clang CXX=aarch64-w64-mingw32-clang++
+          fi
+          CGO_ENABLED=1 go build -trimpath -ldflags="-s -w -H windowsgui" -o ../build/vpnlock/vpnlock-app.exe .
+          cd ../build && 7z a ../dist/vpnlock-windows-${{ matrix.arch }}.zip vpnlock >/dev/null
+      - uses: actions/upload-artifact@v4
+        with:
+          name: test-win-${{ matrix.arch }}
+          path: dist/vpnlock-windows-${{ matrix.arch }}.zip
+
+  windows-e2e:
+    needs: build-windows
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: windows-latest, arch: amd64, old_sha: '1a27b8eb0b329a1898c459e15427f8dbb4b27045b7aed0e417e097b1cfd48139' }
+          - { runner: windows-11-arm, arch: arm64, old_sha: '1205470e1296682babb3b80c1c7d0728570cfa7c3efa8ee44df435e299bc9bd2' }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.x'
+          cache-dependency-path: |
+            go.sum
+            gui/go.sum
+      - uses: actions/download-artifact@v4
+        with:
+          name: test-win-${{ matrix.arch }}
+          path: dist
+      - name: Download verified v0.8.9 package
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $url = "https://github.com/trustovyi/vpnlock-desktop/releases/download/v0.8.9/vpnlock-windows-${{ matrix.arch }}.zip"
+          Invoke-WebRequest -Uri $url -OutFile previous.zip
+          $got = (Get-FileHash previous.zip -Algorithm SHA256).Hash.ToLowerInvariant()
+          if ($got -ne '${{ matrix.old_sha }}') { throw "v0.8.9 hash mismatch: $got" }
+          Expand-Archive -Path previous.zip -DestinationPath old -Force
+          Expand-Archive -Path "dist\vpnlock-windows-${{ matrix.arch }}.zip" -DestinationPath new -Force
+      - name: Scenario 1 - ZIP in Downloads -> Enable -> Program Files + Start Menu + Service
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $progDir = Join-Path $env:ProgramFiles 'vpnlock'
+          $lnkPath = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\vpnlock.lnk'
+          $downloads = Join-Path $env:USERPROFILE 'Downloads\vpnlock-ci-enable'
+          Remove-Item -Recurse -Force $progDir, $lnkPath, $downloads -ErrorAction SilentlyContinue
+          schtasks /Delete /TN "VPNLock Refresh" /F 2>$null | Out-Null
+
+          New-Item -ItemType Directory -Path $downloads -Force | Out-Null
+          Expand-Archive -Path "dist\vpnlock-windows-${{ matrix.arch }}.zip" -DestinationPath $downloads -Force
+          $srcDir = Join-Path $downloads 'vpnlock'
+          $srcCore = Join-Path $srcDir 'vpnlock.exe'
+          $srcGui = Join-Path $srcDir 'vpnlock-app.exe'
+          $wantVer = (& $srcCore --version).Trim()
+          if ($wantVer -ne '0.9.0') { throw "unexpected version: $wantVer" }
+
+          # Allow all IPv4/IPv6 except documentation IP 192.0.2.1 so runner networking stays intact.
+          $allowAllExceptTestIP = '0.0.0.0/1,128.0.0.0/2,192.0.0.0/23,192.0.2.0/32,192.0.2.2/31,192.0.2.4/30,192.0.2.8/29,192.0.2.16/28,192.0.2.32/27,192.0.2.64/26,192.0.2.128/25,192.0.3.0/24,192.0.4.0/22,192.0.8.0/21,192.0.16.0/20,192.0.32.0/19,192.0.64.0/18,192.0.128.0/17,192.1.0.0/16,192.2.0.0/15,192.4.0.0/14,192.8.0.0/13,192.16.0.0/12,192.32.0.0/11,192.64.0.0/10,192.128.0.0/9,193.0.0.0/8,194.0.0.0/7,196.0.0.0/6,200.0.0.0/5,208.0.0.0/4,224.0.0.0/3,::/1,8000::/1'
+
+          try {
+            & $srcCore on --server $allowAllExceptTestIP
+            if ($LASTEXITCODE -ne 0) { throw "vpnlock on failed with exit $LASTEXITCODE" }
+
+            $dstCore = Join-Path $progDir 'vpnlock.exe'
+            $dstGui = Join-Path $progDir 'vpnlock-app.exe'
+            if (-not (Test-Path $dstCore) -or -not (Test-Path $dstGui)) { throw 'Program Files bundle missing' }
+            if (((& $dstCore --version).Trim()) -ne $wantVer) { throw 'migrated core version mismatch' }
+            if ((Get-FileHash $dstGui -Algorithm SHA256).Hash -ne (Get-FileHash $srcGui -Algorithm SHA256).Hash) {
+              throw 'migrated GUI hash mismatch'
+            }
+
+            if (-not (Test-Path $lnkPath)) { throw 'Start Menu shortcut missing' }
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($lnkPath)
+            if ($shortcut.TargetPath -ne $dstGui) { throw "unexpected shortcut target: $($shortcut.TargetPath)" }
+
+            $xml = (schtasks /Query /TN "VPNLock Refresh" /XML) -join "`n"
+            foreach ($expected in @($dstCore, 'scheduled', 'PT1M', 'S-1-5-18')) {
+              if (-not $xml.Contains($expected)) { throw "task XML missing $expected" }
+            }
+
+            if (-not (Test-Path (Join-Path $env:ProgramData 'vpnlock\update-controls'))) {
+              throw 'update-controls directory missing'
+            }
+            $rules = @(Get-NetFirewallRule -Group 'VPNLock' -ErrorAction SilentlyContinue | Where-Object { $_.Enabled -eq 'True' })
+            if ($rules.Count -eq 0) { throw 'VPNLock firewall rules missing after enable' }
+
+            & $dstCore off
+            if ($LASTEXITCODE -ne 0) { throw "vpnlock off failed with exit $LASTEXITCODE" }
+            $afterOff = @(Get-NetFirewallRule -Group 'VPNLock' -ErrorAction SilentlyContinue)
+            if ($afterOff.Count -ne 0) { throw 'VPNLock firewall rules not removed after off' }
+            schtasks /Query /TN "VPNLock Refresh" | Out-Null
+            if ($LASTEXITCODE -ne 0) { throw 'scheduled task removed after off for Program Files install' }
+          } finally {
+            Get-NetFirewallRule -Group 'VPNLock' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
+            schtasks /Delete /TN "VPNLock Refresh" /F 2>$null | Out-Null
+            Remove-Item -Recurse -Force $progDir, $lnkPath, $downloads -ErrorAction SilentlyContinue
+          }
+      - name: Scenario 2 - Upgrade active 0.8.9 from another folder without touching firewall rules
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $progDir = Join-Path $env:ProgramFiles 'vpnlock'
+          $lnkPath = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\vpnlock.lnk'
+          $dataDir = Join-Path $env:ProgramData 'vpnlock'
+          $legacyExe = Join-Path $dataDir 'vpnlock.exe'
+          $oldDir = Join-Path $env:USERPROFILE 'Downloads\vpnlock-ci-089'
+          $newDir = Join-Path $env:USERPROFILE 'Downloads\vpnlock-ci-090'
+          Remove-Item -Recurse -Force $progDir, $lnkPath, $oldDir, $newDir -ErrorAction SilentlyContinue
+          schtasks /Delete /TN "VPNLock Refresh" /F 2>$null | Out-Null
+
+          New-Item -ItemType Directory -Path $dataDir, $oldDir, $newDir -Force | Out-Null
+          Expand-Archive -Path previous.zip -DestinationPath $oldDir -Force
+          Expand-Archive -Path "dist\vpnlock-windows-${{ matrix.arch }}.zip" -DestinationPath $newDir -Force
+          Copy-Item (Join-Path $oldDir 'vpnlock\vpnlock.exe') $legacyExe -Force
+
+          # Simulate active pre-0.9.0 portable install: legacy 30m refresh task + active status.json + active firewall rule.
+          schtasks /Create /F /TN "VPNLock Refresh" /TR "`"$legacyExe`" refresh" /SC MINUTE /MO 30 /RU SYSTEM /RL HIGHEST | Out-Null
+          $activeSince = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 120
+          $statusPath = Join-Path $dataDir 'status.json'
+          @{
+            version      = '0.8.9'
+            enabled      = $true
+            active       = $true
+            active_since = $activeSince
+            updated      = (Get-Date).ToString('yyyy-MM-dd HH:mm:ss')
+          } | ConvertTo-Json | Set-Content -Path $statusPath -Encoding UTF8
+
+          $rule = New-NetFirewallRule -DisplayName "VPNLock test" -Group "VPNLock" -Direction Outbound -Action Block -RemoteAddress 192.0.2.1
+          try {
+            $beforeName = $rule.Name
+            $beforeAddr = ((Get-NetFirewallRule -Name $beforeName | Get-NetFirewallAddressFilter).RemoteAddress) -join ','
+
+            $newCore = Join-Path $newDir 'vpnlock\vpnlock.exe'
+            & $newCore setup-updates
+            if ($LASTEXITCODE -ne 0) { throw "setup-updates migration failed with exit $LASTEXITCODE" }
+
+            $dstCore = Join-Path $progDir 'vpnlock.exe'
+            $dstGui = Join-Path $progDir 'vpnlock-app.exe'
+            if (((& $dstCore --version).Trim()) -ne '0.9.0') { throw 'migrated core version mismatch' }
+            if (-not (Test-Path $dstGui)) { throw 'migrated GUI missing' }
+            if (-not (Test-Path $lnkPath)) { throw 'Start Menu shortcut missing after upgrade migration' }
+            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($lnkPath)
+            if ($shortcut.TargetPath -ne $dstGui) { throw "unexpected shortcut target: $($shortcut.TargetPath)" }
+
+            $xml = (schtasks /Query /TN "VPNLock Refresh" /XML) -join "`n"
+            foreach ($expected in @($dstCore, 'scheduled', 'PT1M', 'S-1-5-18')) {
+              if (-not $xml.Contains($expected)) { throw "task XML missing $expected" }
+            }
+            if (Test-Path $legacyExe) { throw 'legacy ProgramData vpnlock.exe was not cleaned up' }
+
+            $afterRule = Get-NetFirewallRule -Name $beforeName
+            $afterAddr = (($afterRule | Get-NetFirewallAddressFilter).RemoteAddress) -join ','
+            if ($afterRule.Enabled -ne 'True' -or $afterAddr -ne $beforeAddr) {
+              throw "firewall rule changed during upgrade migration"
+            }
+            $allRules = @(Get-NetFirewallRule -Group 'VPNLock')
+            if ($allRules.Count -ne 1 -or $allRules[0].Name -ne $beforeName) {
+              throw "unexpected firewall rule set after migration"
+            }
+            $st = Get-Content $statusPath -Raw | ConvertFrom-Json
+            if ($st.version -ne '0.9.0' -or -not $st.active -or $st.active_since -ne $activeSince) {
+              throw "status.json did not preserve active_since or update version: $($st | ConvertTo-Json -Compress)"
+            }
+          } finally {
+            Remove-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue
+            schtasks /Delete /TN "VPNLock Refresh" /F 2>$null | Out-Null
+            Remove-Item -Recurse -Force $progDir, $lnkPath, $oldDir, $newDir, $legacyExe -ErrorAction SilentlyContinue
+          }
+      - name: Scenario 3 - Unit tests, open/closed GUI upgrade from 0.8.9, and clean task registration
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $env:CGO_ENABLED = '0'
+          $env:VL_OLD = (Resolve-Path old/vpnlock).Path
+          $env:VL_OLD_VERSION = '0.8.9'
+          $env:VL_NEW_DIR = (Resolve-Path new/vpnlock).Path
+          $env:VL_PACKAGE = (Resolve-Path "dist/vpnlock-windows-${{ matrix.arch }}.zip").Path
+          $rule = New-NetFirewallRule -DisplayName "VPNLock test" -Group "VPNLock" -Direction Outbound -Action Block -RemoteAddress 192.0.2.1
+          try {
+            go test -v ./...
+            if ($LASTEXITCODE) { throw 'root tests failed' }
+            if ((Get-NetFirewallRule -Name $rule.Name).Enabled -ne 'True') { throw 'firewall rule lost' }
+          } finally {
+            Remove-NetFirewallRule -Name $rule.Name -ErrorAction SilentlyContinue
+          }
+
+  macos-regression:
+    runs-on: macos-latest
+    timeout-minutes: 20
+    steps:
       - uses: actions/checkout@v4
         with:
-          repository: trustovyi/vpnlock-desktop
-          ref: v0.8.8
-          path: previous-source
           persist-credentials: false
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.x'
-          cache-dependency-path: gui/go.sum
-      - shell: bash
+          cache-dependency-path: |
+            go.sum
+            gui/go.sum
+      - name: Unit tests and GUI auto-update tests
         run: |
-          set -eu
-          cp gui/settings_capture_test.go previous-source/gui/
-          export FYNE_THEME=dark
-          root=$(pwd -W)
-          (cd previous-source/gui && SETTINGS_PNG="$root/windows-before.png" SETTINGS_VERSION=0.8.8 go test -run '^TestSettingsCapture$' -count=1 .)
-          (cd gui && SETTINGS_PNG="$root/windows-after.png" SETTINGS_VERSION=0.8.9 go test -run '^TestSettingsCapture$' -count=1 .)
-      - uses: actions/upload-artifact@v4
-        with:
-          name: settings-windows
-          path: windows-*.png
+          go test -v ./...
+          (cd gui && go test -v ./...)
+      - name: Build macOS DMG and verify upgrade from v0.8.9
+        run: |
+          set -euo pipefail
+          DMG_LAYOUT=0 bash scripts/build-macos.sh 0.9.0
+          curl -fsSL --retry 2 https://github.com/trustovyi/vpnlock-desktop/releases/download/v0.8.9/vpnlock-macos.zip -o previous-macos.zip
+          echo '7441c659ea51ea002a60726257738ce4f4506c0331bc350c1bfe7c2154feba7d  previous-macos.zip' | shasum -a 256 -c -
+          VL_OLD="$PWD/previous-macos.zip" VL_OLD_VERSION=0.8.9 VL_PACKAGE="$PWD/dist/vpnlock-macos.dmg" go test -v -count=1 -run '^TestMacUpgrade$' .
