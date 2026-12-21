@@ -224,7 +224,7 @@ func TestMacLicenseWindow(t *testing.T) {
 		u.openAdvanced()
 		u.advanced.add.SetText("192.0.2.22")
 		u.advanced.addEntries()
-		u.advanced.lan.SetChecked(false)
+		u.advanced.lan.Tapped(&fyne.PointEvent{Position: fyne.NewPos(24, 22)})
 		u.advanced.saveSettings()
 	})
 	wait("local addresses merged and LAN overridden", func() bool {
@@ -288,10 +288,18 @@ func TestMacLicenseWindow(t *testing.T) {
 		u.activateKey()
 	})
 	wait("activated again", func() bool { return u.licenseStatus() == license.Active && !u.requesting && !u.busy })
+	fyne.DoAndWait(u.onToggle)
+	wait("enabled before unlink", func() bool { return !u.busy && u.running() })
 	fyne.DoAndWait(func() {
 		u.openAdvanced()
-		u.deactivate()
+		u.core = func(string, ...string) (string, error) { return "", context.Canceled }
+		u.advanced.unlinkConfirmed()
 	})
+	wait("refusing elevation preserves binding", func() bool {
+		return !u.busy && !u.requesting && u.running() && u.licenseStatus() == license.Active && u.coreError != ""
+	})
+	fyne.DoAndWait(func() { u.core = core.run; u.advanced.unlinkConfirmed() })
+	wait("off before unlink", func() bool { return !u.busy && !u.running() })
 	wait("deactivation clears the license", func() bool { return u.licenseStatus() == "" && u.advanced == nil })
 	state, err := store.Load()
 	if err != nil || state.Response.Token != "" || state.Response.Account.ManageURL == "" {

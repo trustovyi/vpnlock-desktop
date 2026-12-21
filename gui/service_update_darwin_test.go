@@ -78,3 +78,15 @@ func testRelaunchChild(t *testing.T) {
 	u.showUpdate(update.State{Installed: "0.8.8", Checked: 2}, exe)
 	t.Fatal("successful exec returned to the old GUI")
 }
+
+func TestLegacyParentImage(t *testing.T) {
+	const tail = "/vpnlock.app/Contents/MacOS/vpnlock-app"
+	if !legacyImage([]byte("p13\nftxt\nn/Applications/.vpnlock-stage-123" + tail + "\n")) {
+		t.Fatal("staged image")
+	}
+	for _, path := range []string{"/Applications" + tail, "/tmp/.vpnlock-stage-123" + tail, "/Applications/.vpnlock-stage-123" + tail + "2", "/Applications/.vpnlock-stage-123/vpnlock.app/Contents/MacOS/vpnlock"} {
+		if legacyImage([]byte("n" + path)) {
+			t.Fatal(path)
+		}
+	}
+}
