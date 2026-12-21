@@ -47,16 +47,27 @@ func writePublic(dir, name string, data []byte) error {
 	return os.Rename(f.Name(), filepath.Join(dir, name))
 }
 
+func refreshDue(dir string, now time.Time, bootTime int64) bool {
+	if tryStamp, err := os.Stat(filepath.Join(dir, "refresh.try")); err == nil {
+		if age := now.Sub(tryStamp.ModTime()); age >= 0 && age < 5*time.Minute && tryStamp.ModTime().Unix() >= bootTime {
+			return false
+		}
+	}
+	stamp, err := os.Stat(filepath.Join(dir, "refresh.time"))
+	return err != nil || now.Sub(stamp.ModTime()) >= 30*time.Minute || now.Sub(stamp.ModTime()) < 0 || stamp.ModTime().Unix() < bootTime
+}
+
 // Only the system scheduler invokes this entry point. A manual update must
-// never trigger firewall changes. Firewall refresh has its own 30-minute clock.
+// never trigger firewall changes. Firewall refresh has its own 30-minute clock
+// (with a 5-minute backoff on errors so retries never fire every minute).
 func scheduled() error {
 	dir := configDir()
 	if err := ensureStatusDir(dir); err != nil {
 		return err
 	}
-	stamp, err := os.Stat(filepath.Join(dir, "refresh.time"))
 	var refreshErr error
-	if err != nil || time.Since(stamp.ModTime()) >= 30*time.Minute || time.Since(stamp.ModTime()) < 0 || stamp.ModTime().Unix() < boot.Start() {
+	if refreshDue(dir, time.Now(), boot.Start()) {
+		_ = writePublic(dir, "refresh.try", nil)
 		refreshErr = refresh()
 		if refreshErr != nil {
 			writeStatus(refreshErr.Error())
