@@ -106,10 +106,16 @@ func TestWindowsMigrateBundle(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read shortcut: %v %s", err, out)
 	}
-	got := strings.TrimSpace(string(out))
-	want := filepath.Join(dstDir, "vpnlock-app.exe") + "|" + dstDir + "|vpnlock"
-	if !strings.EqualFold(got, want) {
-		t.Fatalf("shortcut = %q, want %q", got, want)
+	parts := strings.Split(strings.TrimSpace(string(out)), "|")
+	if len(parts) != 3 || parts[2] != "vpnlock" {
+		t.Fatalf("unexpected shortcut output: %q", strings.TrimSpace(string(out)))
+	}
+	wantTarget, _ := filepath.EvalSymlinks(filepath.Join(dstDir, "vpnlock-app.exe"))
+	gotTarget, _ := filepath.EvalSymlinks(parts[0])
+	wantWork, _ := filepath.EvalSymlinks(dstDir)
+	gotWork, _ := filepath.EvalSymlinks(parts[1])
+	if !sameWinPath(gotTarget, wantTarget) || !sameWinPath(gotWork, wantWork) {
+		t.Fatalf("shortcut = (%q, %q), want (%q, %q)", gotTarget, gotWork, wantTarget, wantWork)
 	}
 
 	// Re-migrating over an already running GUI binary in dstDir must succeed without killing it.
