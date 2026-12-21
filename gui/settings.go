@@ -73,7 +73,7 @@ func (u *ui) openAdvanced() {
 	a.win.SetFixedSize(true)
 	rows := container.New(layout.NewCustomPaddedVBoxLayout(8),
 		container.NewBorder(nil, nil, nil, a.lan, settingText("Локальная сеть", "Принтер, роутер, устройства дома")),
-		u.updateSetting(), widget.NewSeparator(), settingText("Свои адреса", "Открываются напрямую, даже когда защита включена."),
+		u.updateSetting(), widget.NewSeparator(), settingText("Свои адреса", "IP Адреса, которые открываются при включённой защите."),
 		container.NewBorder(nil, nil, nil, a.addBtn, a.add), a.addErr, a.scroll, a.save,
 		widget.NewSeparator(), container.NewVBox(unlink, u.versionLabel()))
 	a.win.SetContent(container.NewThemeOverride(container.New(layout.NewCustomPaddedLayout(8, 8, 12, 12), rows), &settingsTheme{windowStyle: base}))
