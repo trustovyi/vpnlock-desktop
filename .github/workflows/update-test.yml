@@ -1,7 +1,7 @@
 name: Windows update
 on:
   push:
-    branches: [codex/service-updates, codex/settings-089]
+    branches: [codex/service-updates, codex/settings-089, codex/settings-contrast-089]
   pull_request:
 permissions:
   contents: read
