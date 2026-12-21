@@ -125,6 +125,117 @@ func TestWindowsMigrateBundle(t *testing.T) {
 	}
 }
 
+func TestWindowsDownloadsEnableFlow(t *testing.T) {
+	pkg := os.Getenv("VL_PACKAGE")
+	if pkg == "" || os.Getenv("GITHUB_ACTIONS") != "true" || os.Getenv("VL_ENABLE_FLOW") != "1" {
+		t.Skip("isolated Windows runner enable flow only")
+	}
+	home, err := os.UserHomeDir()
+	if err != nil {
+		t.Fatal(err)
+	}
+	downloads := filepath.Join(home, "Downloads", "vpnlock-ci-enable-"+strconv.Itoa(os.Getpid()))
+	progDir := programDir()
+	lnkPath := startMenuShortcutPath()
+	cleanup := func() {
+		_ = backendOff()
+		_ = uninstallScheduler()
+		_ = os.RemoveAll(progDir)
+		_ = os.Remove(lnkPath)
+		_ = os.RemoveAll(downloads)
+	}
+	cleanup()
+	defer cleanup()
+
+	if err := os.MkdirAll(downloads, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := ps(fmt.Sprintf(`Expand-Archive -Path '%s' -DestinationPath '%s' -Force`,
+		strings.ReplaceAll(pkg, "'", "''"), strings.ReplaceAll(downloads, "'", "''"))); err != nil {
+		t.Fatal(err)
+	}
+	srcDir := filepath.Join(downloads, "vpnlock")
+	srcCore := filepath.Join(srcDir, "vpnlock.exe")
+	srcGui := filepath.Join(srcDir, "vpnlock-app.exe")
+	if err := checkCore(srcCore, version); err != nil {
+		t.Fatal(err)
+	}
+
+	// Azure runners expose an SR-IOV VF as Physical without a TCP/IP interface,
+	// so apply a real scoped VPNLock firewall rule blocking only 192.0.2.1.
+	prevOn, prevExe := applyBackendOn, currentExePath
+	applyBackendOn = func(Plan) error {
+		return ps(`Get-NetFirewallRule -Group 'VPNLock' -ErrorAction SilentlyContinue | Remove-NetFirewallRule
+New-NetFirewallRule -DisplayName 'VPNLock: block IPv4 outside VPN #1' -Group 'VPNLock' -Direction Outbound -Action Block -RemoteAddress '192.0.2.1' | Out-Null`)
+	}
+	currentExePath = func() string { return srcCore }
+	defer func() {
+		applyBackendOn = prevOn
+		currentExePath = prevExe
+	}()
+
+	if err := turnOn(Config{Servers: []string{"198.51.100.10"}, AllowLAN: true}); err != nil {
+		t.Fatalf("turnOn from Downloads failed: %v", err)
+	}
+
+	dstCore := filepath.Join(progDir, "vpnlock.exe")
+	dstGui := filepath.Join(progDir, "vpnlock-app.exe")
+	if err := checkCore(dstCore, version); err != nil {
+		t.Fatalf("migrated core check failed: %v", err)
+	}
+	srcGuiBytes, err := os.ReadFile(srcGui)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dstGuiBytes, err := os.ReadFile(dstGui)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(srcGuiBytes) != string(dstGuiBytes) {
+		t.Fatal("migrated vpnlock-app.exe content mismatch")
+	}
+	if !isRegularFile(lnkPath) {
+		t.Fatal("Start Menu shortcut missing after enable")
+	}
+	out, err := exec.Command("powershell.exe", "-NoProfile", "-NonInteractive", "-Command",
+		fmt.Sprintf(`(New-Object -ComObject WScript.Shell).CreateShortcut('%s').TargetPath`,
+			strings.ReplaceAll(lnkPath, "'", "''"))).CombinedOutput()
+	if err != nil {
+		t.Fatalf("read shortcut: %v %s", err, out)
+	}
+	if !sameWinPath(strings.TrimSpace(string(out)), dstGui) {
+		t.Fatalf("shortcut target = %q, want %q", strings.TrimSpace(string(out)), dstGui)
+	}
+	raw, err := exec.Command("schtasks", "/Query", "/TN", taskName, "/XML").Output()
+	if err != nil {
+		t.Fatalf("query task: %v", err)
+	}
+	xml := strings.ReplaceAll(string(raw), "\x00", "")
+	for _, expected := range []string{dstCore, "scheduled", "PT1M", "S-1-5-18"} {
+		if !strings.Contains(xml, expected) {
+			t.Fatalf("task XML missing %s", expected)
+		}
+	}
+	if _, err := os.Stat(filepath.Join(configDir(), "update-controls")); err != nil {
+		t.Fatalf("update-controls missing: %v", err)
+	}
+	if !backendActive() {
+		t.Fatal("firewall rule not active after enable")
+	}
+
+	// Running off from the migrated Program Files binary removes firewall rules
+	// while keeping the scheduled update task registered.
+	if out, err := exec.Command(dstCore, "off").CombinedOutput(); err != nil {
+		t.Fatalf("off failed: %v %s", err, out)
+	}
+	if backendActive() {
+		t.Fatal("firewall rule still active after off")
+	}
+	if !schedulerInstalled() {
+		t.Fatal("VPNLock Refresh task was removed on off for Program Files installation")
+	}
+}
+
 func TestCleanTaskRegistration(t *testing.T) {
 	if os.Getenv("VL_PACKAGE") == "" || os.Getenv("GITHUB_ACTIONS") != "true" {
 		t.Skip("isolated Windows runner only")

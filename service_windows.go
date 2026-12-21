@@ -31,7 +31,7 @@ func startMenuShortcutPath() string {
 	return filepath.Join(base, "vpnlock.lnk")
 }
 
-func currentExePath() string {
+var currentExePath = func() string {
 	exe, err := os.Executable()
 	if err != nil {
 		return ""

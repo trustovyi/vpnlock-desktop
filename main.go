@@ -275,9 +275,11 @@ func applyFlags(cmd string, rest []string) Config {
 // A refresh of an already active firewall keeps its original start.
 var appliedAt int64
 
+var applyBackendOn = backendOn
+
 func applyProtection(p Plan) error {
 	active := backendActive()
-	if err := backendOn(p); err != nil {
+	if err := applyBackendOn(p); err != nil {
 		return err
 	}
 	if !active {

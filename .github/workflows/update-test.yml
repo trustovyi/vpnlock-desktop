@@ -83,61 +83,11 @@ jobs:
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
-          $progDir = Join-Path $env:ProgramFiles 'vpnlock'
-          $lnkPath = Join-Path $env:ProgramData 'Microsoft\Windows\Start Menu\Programs\vpnlock.lnk'
-          $downloads = Join-Path $env:USERPROFILE 'Downloads\vpnlock-ci-enable'
-          Remove-Item -Recurse -Force $progDir, $lnkPath, $downloads -ErrorAction SilentlyContinue
-          schtasks /Delete /TN "VPNLock Refresh" /F 2>$null | Out-Null
-
-          New-Item -ItemType Directory -Path $downloads -Force | Out-Null
-          Expand-Archive -Path "dist\vpnlock-windows-${{ matrix.arch }}.zip" -DestinationPath $downloads -Force
-          $srcDir = Join-Path $downloads 'vpnlock'
-          $srcCore = Join-Path $srcDir 'vpnlock.exe'
-          $srcGui = Join-Path $srcDir 'vpnlock-app.exe'
-          $wantVer = (& $srcCore --version).Trim()
-          if ($wantVer -ne '0.9.0') { throw "unexpected version: $wantVer" }
-
-          # Allow all IPv4/IPv6 except documentation IP 192.0.2.1 so runner networking stays intact.
-          $allowAllExceptTestIP = '0.0.0.0/1,128.0.0.0/2,192.0.0.0/23,192.0.2.0/32,192.0.2.2/31,192.0.2.4/30,192.0.2.8/29,192.0.2.16/28,192.0.2.32/27,192.0.2.64/26,192.0.2.128/25,192.0.3.0/24,192.0.4.0/22,192.0.8.0/21,192.0.16.0/20,192.0.32.0/19,192.0.64.0/18,192.0.128.0/17,192.1.0.0/16,192.2.0.0/15,192.4.0.0/14,192.8.0.0/13,192.16.0.0/12,192.32.0.0/11,192.64.0.0/10,192.128.0.0/9,193.0.0.0/8,194.0.0.0/7,196.0.0.0/6,200.0.0.0/5,208.0.0.0/4,224.0.0.0/3,::/1,8000::/1'
-
-          try {
-            & $srcCore on --server $allowAllExceptTestIP
-            if ($LASTEXITCODE -ne 0) { throw "vpnlock on failed with exit $LASTEXITCODE" }
-
-            $dstCore = Join-Path $progDir 'vpnlock.exe'
-            $dstGui = Join-Path $progDir 'vpnlock-app.exe'
-            if (-not (Test-Path $dstCore) -or -not (Test-Path $dstGui)) { throw 'Program Files bundle missing' }
-            if (((& $dstCore --version).Trim()) -ne $wantVer) { throw 'migrated core version mismatch' }
-            if ((Get-FileHash $dstGui -Algorithm SHA256).Hash -ne (Get-FileHash $srcGui -Algorithm SHA256).Hash) {
-              throw 'migrated GUI hash mismatch'
-            }
-
-            if (-not (Test-Path $lnkPath)) { throw 'Start Menu shortcut missing' }
-            $shortcut = (New-Object -ComObject WScript.Shell).CreateShortcut($lnkPath)
-            if ($shortcut.TargetPath -ne $dstGui) { throw "unexpected shortcut target: $($shortcut.TargetPath)" }
-
-            $xml = (schtasks /Query /TN "VPNLock Refresh" /XML) -join "`n"
-            foreach ($expected in @($dstCore, 'scheduled', 'PT1M', 'S-1-5-18')) {
-              if (-not $xml.Contains($expected)) { throw "task XML missing $expected" }
-            }
-
-            if (-not (Test-Path (Join-Path $env:ProgramData 'vpnlock\update-controls'))) {
-              throw 'update-controls directory missing'
-            }
-            $rules = @(Get-NetFirewallRule -Group 'VPNLock' -ErrorAction SilentlyContinue | Where-Object { $_.Enabled -eq 'True' })
-            if ($rules.Count -eq 0) { throw 'VPNLock firewall rules missing after enable' }
-
-            & $dstCore off
-            if ($LASTEXITCODE -ne 0) { throw "vpnlock off failed with exit $LASTEXITCODE" }
-            $afterOff = @(Get-NetFirewallRule -Group 'VPNLock' -ErrorAction SilentlyContinue)
-            if ($afterOff.Count -ne 0) { throw 'VPNLock firewall rules not removed after off' }
-            schtasks /Query /TN "VPNLock Refresh" | Out-Null
-            if ($LASTEXITCODE -ne 0) { throw 'scheduled task removed after off for Program Files install' }
-          } finally {
-            Get-NetFirewallRule -Group 'VPNLock' -ErrorAction SilentlyContinue | Remove-NetFirewallRule -ErrorAction SilentlyContinue
-            schtasks /Delete /TN "VPNLock Refresh" /F 2>$null | Out-Null
-            Remove-Item -Recurse -Force $progDir, $lnkPath, $downloads -ErrorAction SilentlyContinue
-          }
+          $env:CGO_ENABLED = '0'
+          $env:VL_ENABLE_FLOW = '1'
+          $env:VL_PACKAGE = (Resolve-Path "dist/vpnlock-windows-${{ matrix.arch }}.zip").Path
+          go test -v -count=1 -run '^TestWindowsDownloadsEnableFlow$' .
+          if ($LASTEXITCODE) { throw 'Downloads -> Enable -> Program Files flow failed' }
       - name: Scenario 2 - Upgrade active 0.8.9 from another folder without touching firewall rules
         shell: pwsh
         run: |
