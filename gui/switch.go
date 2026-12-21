@@ -18,9 +18,9 @@ type settingsTheme struct {
 func (s *settingsTheme) Color(n fyne.ThemeColorName, v fyne.ThemeVariant) color.Color {
 	if n == theme.ColorNameDisabled {
 		if v == theme.VariantLight {
-			return color.NRGBA{84, 99, 110, 255}
+			return color.NRGBA{76, 90, 104, 255}
 		}
-		return color.NRGBA{169, 181, 192, 255}
+		return color.NRGBA{190, 201, 212, 255}
 	}
 	if s.danger && n == theme.ColorNameForeground {
 		if v == theme.VariantLight {
@@ -77,7 +77,7 @@ func (r *switchRenderer) Layout(sz fyne.Size) {
 func (r *switchRenderer) Refresh() {
 	r.rail.FillColor = color.NRGBA{111, 122, 133, 255}
 	if r.s.Checked {
-		r.rail.FillColor = color.NRGBA{35, 132, 96, 255}
+		r.rail.FillColor = color.NRGBA{37, 119, 88, 255}
 	}
 	if r.s.Disabled() {
 		r.rail.FillColor = theme.DisabledColor()
@@ -91,3 +91,7 @@ func (r *switchRenderer) Refresh() {
 	r.rail.Refresh()
 	r.knob.Refresh()
 }
+
+// A static resource keeps the check in the accent colour even when the
+// global Fyne success icon uses a different palette.
+var addressCheck = fyne.NewStaticResource("address-check.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="24" height="24"><path fill="none" stroke="#257758" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" d="M4 12.5l5 5L20 6.5"/></svg>`))
