@@ -83,7 +83,7 @@ func scheduled() error {
 	}
 	ensureBundleShortcut()
 	controls := filepath.Join(dir, "update-controls")
-	if err = prepareControls(controls); err != nil {
+	if err := prepareControls(controls); err != nil {
 		return err
 	}
 	state := update.Read(dir)
@@ -99,7 +99,7 @@ func scheduled() error {
 		next.Installed = state.Installed
 	}
 	data, _ := json.Marshal(next)
-	if err = writePublic(dir, "update.json", data); err != nil {
+	if err := writePublic(dir, "update.json", data); err != nil {
 		return err
 	}
 	return refreshErr
